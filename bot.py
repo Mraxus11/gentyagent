@@ -1,6 +1,7 @@
 """Shaxsiy AI yordamchi Telegram bot (aiogram 3 + DeepSeek API)."""
 
 import asyncio
+import base64
 import logging
 import os
 from collections import defaultdict
@@ -23,6 +24,8 @@ TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 DEEPSEEK_API_KEY = os.environ["DEEPSEEK_API_KEY"]
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.deepseek.com")
 AI_MODEL = os.getenv("AI_MODEL", "deepseek-flash")  # yoki deepseek-v4-pro
+VISION_MODEL = os.getenv("VISION_MODEL", "deepseek-flash")  # rasmni tushunadigan model
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_TOOL_STEPS = int(os.getenv("MAX_TOOL_STEPS", "4"))  # bitta javob uchun qidiruvlar soni
 BOT_NAME = os.getenv("BOT_NAME", "Genty")
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))  # har foydalanuvchi uchun xabarlar soni
@@ -95,13 +98,13 @@ def build_system_prompt() -> str:
     return prompt
 
 
-async def ask_ai(history: list[dict]) -> str:
+async def ask_ai(history: list[dict], model: str = AI_MODEL) -> str:
     messages = [{"role": "system", "content": build_system_prompt()}, *trimmed_history(history)]
     tools = websearch.TOOLS if websearch.ENABLED else None
 
     for step in range(MAX_TOOL_STEPS + 1):
         response = await ai.chat.completions.create(
-            model=AI_MODEL,
+            model=model,
             messages=messages,
             max_tokens=8000,
             # Oxirgi qadamda vositalarni bermaymiz, model javobni yakunlasin
@@ -148,7 +151,7 @@ async def cmd_start(message: Message) -> None:
     name = message.from_user.first_name if message.from_user else ""
     await message.answer(
         f"Salom, {name}! Men {BOT_NAME} — sizning shaxsiy AI yordamchingizman.\n"
-        "Istalgan savolingizni yozing.\n\n"
+        "Istalgan savolingizni yozing yoki rasm yuboring.\n\n"
         "/reset — suhbatni yangidan boshlash\n/help — yordam"
     )
 
@@ -159,7 +162,8 @@ async def cmd_help(message: Message) -> None:
         return
     await message.answer(
         "Menga oddiy xabar yozing — javob beraman. Oldingi xabarlarni eslab qolaman.\n"
-        "Yangiliklar yoki so'nggi ma'lumotlar kerak bo'lsa, ishonchli saytlardan qidirib, manbasini ko'rsataman.\n\n"
+        "Yangiliklar yoki so'nggi ma'lumotlar kerak bo'lsa, ishonchli saytlardan qidirib, manbasini ko'rsataman.\n"
+        "Rasm yuborsangiz, unda nima borligini tushuntiraman. Rasm ostiga savol ham yozishingiz mumkin.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -177,21 +181,23 @@ async def cmd_reset(message: Message) -> None:
     await message.answer("Suhbat tozalandi. Yangidan boshlaymiz!")
 
 
-@dp.message(F.text)
-async def on_text(message: Message, bot: Bot) -> None:
-    if not is_allowed(message):
-        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
-        return
+async def handle_turn(
+    message: Message, bot: Bot, api_content, stored_text: str, model: str = AI_MODEL
+) -> None:
+    """Bitta savol-javob: tarixni oladi, AI ga yuboradi, javobni saqlaydi va jo'natadi.
 
+    api_content — AI ga yuboriladigan joriy xabar (matn yoki rasm bloklari),
+    stored_text — bazaga yoziladigan matn (rasmning o'zi saqlanmaydi).
+    """
     user_id = message.from_user.id
     async with user_locks[user_id]:  # bir foydalanuvchining xabarlari navbat bilan
         history = await storage.get(user_id)
-        history.append({"role": "user", "content": message.text})
+        history.append({"role": "user", "content": api_content})
 
         stop = asyncio.Event()
         typing = asyncio.create_task(keep_typing(bot, message.chat.id, stop))
         try:
-            answer = await ask_ai(history)
+            answer = await ask_ai(history, model=model)
         except openai.RateLimitError:
             await message.answer("Hozir so'rovlar juda ko'p. Birozdan keyin qayta urinib ko'ring.")
             return
@@ -207,18 +213,57 @@ async def on_text(message: Message, bot: Bot) -> None:
             await typing
 
         # Faqat muvaffaqiyatli javobdan keyin ikkalasini ham saqlaymiz
-        await storage.add(user_id, "user", message.text)
+        await storage.add(user_id, "user", stored_text)
         await storage.add(user_id, "assistant", answer)
 
     for chunk in split_text(answer):
         await message.answer(chunk)
 
 
+@dp.message(F.text)
+async def on_text(message: Message, bot: Bot) -> None:
+    if not is_allowed(message):
+        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
+        return
+    await handle_turn(message, bot, message.text, message.text)
+
+
+def is_image_document(message: Message) -> bool:
+    doc = message.document
+    return bool(doc and (doc.mime_type or "").startswith("image/"))
+
+
+@dp.message(F.photo | F.func(is_image_document))
+async def on_image(message: Message, bot: Bot) -> None:
+    if not is_allowed(message):
+        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
+        return
+
+    # Rasm oddiy foto yoki fayl sifatida kelishi mumkin; fotoda eng katta o'lchamni olamiz
+    file = message.photo[-1] if message.photo else message.document
+    if file.file_size and file.file_size > MAX_IMAGE_BYTES:
+        await message.answer("Rasm juda katta (20 MB dan oshmasin).")
+        return
+
+    data = await bot.download(file)
+    b64 = base64.b64encode(data.read()).decode()
+    caption = (message.caption or "").strip()
+    question = caption or "Bu rasmda nima bor? Batafsil tushuntirib ber."
+
+    api_content = [
+        {"type": "text", "text": question},
+        # Format fayl mazmunidan aniqlanadi, shuning uchun image/jpeg deb yuborish yetarli
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+    ]
+    stored_text = f"[Foydalanuvchi rasm yubordi] {caption}".strip()
+    await handle_turn(message, bot, api_content, stored_text, model=VISION_MODEL)
+
+
 @dp.message()
 async def on_other(message: Message) -> None:
     if not is_allowed(message):
         return
-    await message.answer("Hozircha faqat matnli xabarlarni tushunaman.")
+    await message.answer("Hozircha matn va rasmlarni tushunaman.")
 
 
 async def main() -> None:

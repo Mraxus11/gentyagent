@@ -1,6 +1,6 @@
 # Genty — shaxsiy AI yordamchi Telegram bot
 
-Python (aiogram 3) + DeepSeek API (`deepseek-flash`). Har bir foydalanuvchi bilan suhbatni eslab qoladi va kerak bo'lganda faqat ishonchli saytlardan internetda qidiradi.
+Python (aiogram 3) + DeepSeek API (`deepseek-flash`). Har bir foydalanuvchi bilan suhbatni eslab qoladi kerak bo'lganda faqat ishonchli saytlardan internetda qidiradi va rasmlarni tushunadi.
 
 ## 1. Kerakli kalitlar
 
@@ -50,9 +50,17 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `AI_BASE_URL` | https://api.deepseek.com | OpenAI-mos boshqa xizmatga o'tish uchun |
 | `HISTORY_LIMIT` | 20 | Eslab qolinadigan xabarlar soni |
 | `TRUSTED_DOMAINS` | (yuqoridagi ro'yxat) | Qidiriladigan ishonchli saytlar |
+| `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
 | `SYSTEM_PROMPT` | — | Bot xarakterini to'liq o'zgartirish |
+
+## Rasmni tushunish
+
+- Botga rasm yuboring (oddiy foto yoki fayl sifatida: JPEG, PNG, GIF, WebP, 20 MB gacha).
+- Rasm ostiga savol yozsangiz (masalan "bu qaysi o'simlik?"), shu savolga javob beradi. Yozmasangiz, rasmda nima borligini tushuntiradi.
+- Rasm DeepSeek'ning `deepseek-flash` modeli orqali tahlil qilinadi, alohida kalit kerak emas. Narxi oddiy so'rovdan biroz qimmat: bitta rasm ko'pi bilan ~1024 token deb hisoblanadi.
+- Rasmning o'zi bazaga saqlanmaydi, faqat "[rasm yubordi]" belgisi va bot javobi saqlanadi. Shuning uchun keyingi savollarda bot rasm haqidagi o'z javobiga tayanadi.
 
 ## Internetda qidirish
 
