@@ -70,6 +70,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 
 - Bot javoblari Telegram'ning yangi **rich message** formatida keladi (Bot API 10.1+): sarlavhalar, **qalin**/*kursiv*, ro'yxatlar, jadvallar, iqtiboslar, kod bloklari, spoilerlar, havolalar.
 - Rich message ishlamasa (masalan, eski Telegram ilova yoki cheklov), bot avtomatik oddiy HTML formatlashga o'tadi, u ham bo'lmasa oddiy matn yuboradi. O'chirish: `RICH_MESSAGES=false`.
+- Bot xabaridan biror qismni iqtibos qilib (yoki shunchaki javob qilib) savol bersangiz, bot aynan o'sha qism haqida javob beradi va javobni xabaringizga bog'laydi.
 - Forward qilingan xabarlarni manbasi bilan, formatlangan xabarlarni esa yashirin havolalari bilan tushunadi.
 
 **Premium emojilar:**
@@ -91,6 +92,8 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - **Rasmli post:** avval rasmni yuboring, keyin "shu rasm bilan kanalga post qil" deng (izoh 1024 belgigacha).
 - **Havola tugmalari:** "ostiga 'Saytga o'tish' tugmasi qo'y, havola https://..." desangiz, post ostida tugma bo'ladi.
 - "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
+
+**Statistika widgeti (Bot API 10.4):** "kanal statistikasi" yoki `/stat` desangiz, chatda interaktiv panel chiqadi: obunachilar, o'rtacha ko'rish, qamrov, so'nggi 20 post grafigi, top postlar va **🔄 Yangilash** tugmasi. Widget faqat shaxsiy chatda ishlaydi; ilova eski bo'lsa, oddiy matnli statistika keladi.
 
 **Cheklovlar:** Telegram botlarga to'liq statistikani (o'sish grafigi, obunachi manbalari) bermaydi. Postlar ko'rishlari faqat ochiq (username'li) kanalda olinadi. Qoralamalar operativ xotirada turadi, bot qayta ishga tushsa, eski tugmalar ishlamaydi.
 

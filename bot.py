@@ -20,6 +20,7 @@ import channel
 import dsml
 import formatting
 import premium_emoji
+import stats_widget
 import tgchannels
 import websearch
 from storage import make_storage
@@ -62,6 +63,7 @@ log = logging.getLogger("genty")
 ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
 dp = Dispatcher()
 dp.include_router(channel.router)
+dp.include_router(stats_widget.router)
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
 user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -249,6 +251,19 @@ async def cmd_emoji(message: Message) -> None:
     )
 
 
+@dp.message(Command("stat"))
+async def cmd_stat(message: Message, bot: Bot) -> None:
+    if not is_allowed(message) or not channel.ENABLED or message.from_user.id not in channel.OWNER_IDS:
+        await message.answer("Kanal ulanmagan yoki ruxsat yo'q.")
+        return
+    result = await channel.compute_stats(bot)
+    if not await stats_widget.send(bot, message.chat.id, result):
+        await message.answer(
+            f"📊 {result.get('title')}: {result.get('subscribers')} obunachi, "
+            f"o'rtacha ko'rish {result.get('avg_views', '-')}, qamrov {result.get('avg_reach_percent', '-')}%"
+        )
+
+
 @dp.message(Command("id"))
 async def cmd_id(message: Message) -> None:
     await message.answer(f"Sizning Telegram ID: {message.from_user.id}")
@@ -298,7 +313,9 @@ async def handle_turn(
         await storage.add(user_id, "user", stored_text)
         await storage.add(user_id, "assistant", answer)
 
-    await formatting.send_rich(bot, message.chat.id, answer)
+    # Foydalanuvchi iqtibos/javob bilan yozgan bo'lsa, javobimiz ham shu xabarga bog'lanadi
+    reply_to = message.message_id if (getattr(message, "quote", None) or getattr(message, "reply_to_message", None)) else None
+    await formatting.send_rich(bot, message.chat.id, answer, reply_to=reply_to)
 
 
 @dp.message(F.text)
@@ -340,6 +357,15 @@ def incoming_text(message: Message) -> str:
         elif getattr(origin, "sender_chat", None) is not None:
             src = origin.sender_chat.title
         body = f"[Forward qilingan xabar, manba: {src or 'nomaʼlum'}]\n{body}"
+    # Iqtibos yoki javob: foydalanuvchi qaysi xabarning qaysi qismiga javob yozganini AI bilsin
+    if message.quote and message.quote.text:
+        body = f"[Foydalanuvchi shu qismga iqtibos qildi: «{message.quote.text[:1000]}»]\n{body}"
+    elif message.reply_to_message is not None:
+        r = message.reply_to_message
+        replied = r.text or r.caption or (formatting.rich_plain_text(r.rich_message) if r.rich_message else "")
+        if replied:
+            who = "sening (bot) xabaringga" if r.from_user and r.from_user.is_bot else "shu xabarga"
+            body = f"[Foydalanuvchi {who} javob yozdi: «{replied[:800]}»]\n{body}"
     return body
 
 

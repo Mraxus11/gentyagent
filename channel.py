@@ -22,6 +22,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from dotenv import load_dotenv
 
 import formatting
+import stats_widget
 import tgchannels
 
 load_dotenv()
@@ -167,15 +168,12 @@ async def draft_post(text: str, attach_photo: bool = False, buttons=None) -> dic
     return {"status": "Qoralama foydalanuvchiga tugmalar bilan ko'rsatildi. Hali chiqarilmagan."}
 
 
-async def stats(posts: int = 20) -> dict:
-    ctx = current.get()
-    if ctx is None or ctx.user_id not in OWNER_IDS:
-        return {"error": "Kanal statistikasini faqat egasi ko'ra oladi."}
-    chat = await ctx.bot.get_chat(CHANNEL_ID)
+async def compute_stats(bot: Bot, posts: int = 20) -> dict:
+    chat = await bot.get_chat(CHANNEL_ID)
     result = {
         "title": chat.title,
         "username": chat.username,
-        "subscribers": await ctx.bot.get_chat_member_count(CHANNEL_ID),
+        "subscribers": await bot.get_chat_member_count(CHANNEL_ID),
         "description": chat.description,
     }
     if chat.username:
@@ -194,13 +192,26 @@ async def stats(posts: int = 20) -> dict:
             key=lambda p: p["views"] or 0,
             reverse=True,
         )[:5]
-        result["posts_dates"] = [p["date"] for p in items]
+        # Grafik uchun: eskidan yangiga
+        result["series"] = [{"date": p["date"], "views": p["views"]} for p in reversed(items) if p["views"] is not None]
     else:
         result["note"] = (
             "Kanal yopiq (username yo'q), shuning uchun postlar ko'rishlari mavjud emas. "
             "Bot faqat obunachilar sonini ko'ra oladi."
         )
     result["limits"] = "Telegram botlarga to'liq statistikani (o'sish grafigi, manbalar) bermaydi."
+    return result
+
+
+async def stats(posts: int = 20) -> dict:
+    ctx = current.get()
+    if ctx is None or ctx.user_id not in OWNER_IDS:
+        return {"error": "Kanal statistikasini faqat egasi ko'ra oladi."}
+    result = await compute_stats(ctx.bot, posts)
+    # Shaxsiy chatda grafikli widget ham ko'rsatamiz (Bot API 10.4)
+    if ctx.chat_id == ctx.user_id and await stats_widget.send(ctx.bot, ctx.chat_id, result):
+        result["widget"] = "Foydalanuvchiga grafikli statistika paneli (widget) ko'rsatildi; matnda faqat qisqa tahlil va maslahat ber, raqamlarni takrorlama."
+    result.pop("series", None)
     return result
 
 

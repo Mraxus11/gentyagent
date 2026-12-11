@@ -161,7 +161,7 @@ def split_markdown(text: str, limit: int = 3500) -> list[str]:
     return fixed
 
 
-async def send_rich(bot, chat_id, md_text: str, reply_markup=None, photo: str | None = None):
+async def send_rich(bot, chat_id, md_text: str, reply_markup=None, photo: str | None = None, reply_to: int | None = None):
     """Markdown matnni eng boy ko'rinishda yuboradi, xato bo'lsa soddaroq usulga o'tadi:
 
     1) Telegram "rich message" (Bot API 10.1+): sarlavha, jadval, ro'yxat, iqtibos, premium emoji;
@@ -175,8 +175,11 @@ async def send_rich(bot, chat_id, md_text: str, reply_markup=None, photo: str | 
 
     import premium_emoji
 
+    from aiogram.types import ReplyParameters
+
     md_text = md_text or "..."
     rich_md = premium_emoji.apply(md_text)
+    reply = ReplyParameters(message_id=reply_to, allow_sending_without_reply=True) if reply_to else None
 
     if photo:
         for variant in (rich_md, md_text):
@@ -191,7 +194,8 @@ async def send_rich(bot, chat_id, md_text: str, reply_markup=None, photo: str | 
     if RICH_MESSAGES:
         try:
             return await bot.send_rich_message(
-                chat_id=chat_id, rich_message=InputRichMessage(markdown=rich_md), reply_markup=reply_markup
+                chat_id=chat_id, rich_message=InputRichMessage(markdown=rich_md), reply_markup=reply_markup,
+                reply_parameters=reply,
             )
         except TelegramBadRequest as e:
             log.warning("Rich message yuborilmadi, HTML ga o'tiladi: %s", e)
@@ -202,13 +206,34 @@ async def send_rich(bot, chat_id, md_text: str, reply_markup=None, photo: str | 
         markup = reply_markup if i == len(chunks) - 1 else None
         for body in (md_to_html(chunk), md_to_html(premium_emoji.strip(chunk))):
             try:
-                sent = await bot.send_message(chat_id, body or "...", parse_mode=ParseMode.HTML, reply_markup=markup)
+                sent = await bot.send_message(chat_id, body or "...", parse_mode=ParseMode.HTML, reply_markup=markup,
+                                              reply_parameters=reply if i == 0 else None)
                 break
             except TelegramBadRequest as e:
                 log.warning("HTML xatosi: %s", e)
         else:
             sent = await bot.send_message(
                 chat_id, html_to_plain(md_to_html(premium_emoji.strip(chunk)))[:TELEGRAM_LIMIT] or "...",
-                reply_markup=markup,
+                reply_markup=markup, reply_parameters=reply if i == 0 else None,
             )
     return sent
+
+
+def rich_plain_text(obj, limit: int = 1500) -> str:
+    """Rich message (bloklar daraxti) ichidagi barcha matnlarni oddiy matn qilib yig'adi."""
+    out: list[str] = []
+
+    def walk(x):
+        if isinstance(x, str):
+            out.append(x)
+        elif isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("text", "texts", "blocks", "items", "cells", "caption", "credit") or isinstance(v, (list, dict)):
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    data = obj.model_dump(exclude_none=True) if hasattr(obj, "model_dump") else obj
+    walk(data)
+    return " ".join(t.strip() for t in out if t and t.strip() and not t.startswith(("http", "tg://")))[:limit]
