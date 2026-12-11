@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from collections import defaultdict
+from datetime import date
 
 import openai
 from aiogram import Bot, Dispatcher, F
@@ -13,6 +14,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 from dotenv import load_dotenv
 
+import websearch
 from storage import make_storage
 
 load_dotenv()
@@ -21,6 +23,7 @@ TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 DEEPSEEK_API_KEY = os.environ["DEEPSEEK_API_KEY"]
 AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.deepseek.com")
 AI_MODEL = os.getenv("AI_MODEL", "deepseek-flash")  # yoki deepseek-v4-pro
+MAX_TOOL_STEPS = int(os.getenv("MAX_TOOL_STEPS", "4"))  # bitta javob uchun qidiruvlar soni
 BOT_NAME = os.getenv("BOT_NAME", "Genty")
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))  # har foydalanuvchi uchun xabarlar soni
 RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))  # shundan eski xabarlar o'chadi (0 = o'chirmaslik)
@@ -79,19 +82,50 @@ def trimmed_history(history: list[dict]) -> list[dict]:
     return msgs
 
 
+def build_system_prompt() -> str:
+    prompt = SYSTEM_PROMPT + f"\nBugungi sana: {date.today().isoformat()}."
+    if websearch.ENABLED:
+        prompt += (
+            "\n\nSenda internetda qidirish vositasi bor (web_search, open_page). U faqat ishonchli "
+            "saytlardan qidiradi. Yangiliklar, narxlar, kurslar, qonunlar, so'nggi voqealar yoki aniq "
+            "bilmagan faktlar so'ralsa, avval qidir. Qidiruvdan foydalansang, javob oxirida "
+            "\"Manbalar:\" deb foydalangan sahifalaring manzillarini ro'yxat qilib yoz. "
+            "Topilmagan narsani o'ylab topma, topilmadi deb ayt."
+        )
+    return prompt
+
+
 async def ask_ai(history: list[dict]) -> str:
-    response = await ai.chat.completions.create(
-        model=AI_MODEL,
-        messages=[{"role": "system", "content": SYSTEM_PROMPT}, *trimmed_history(history)],
-        max_tokens=8000,
-    )
-    choice = response.choices[0]
-    text = (choice.message.content or "").strip()
-    if choice.finish_reason == "length":
-        text += "\n\n(Javob juda uzun bo'lib, kesildi. \"davom et\" deb yozing.)"
-    elif choice.finish_reason == "content_filter":
-        return "Kechirasiz, bu so'rovga javob bera olmayman."
-    return text or "..."
+    messages = [{"role": "system", "content": build_system_prompt()}, *trimmed_history(history)]
+    tools = websearch.TOOLS if websearch.ENABLED else None
+
+    for step in range(MAX_TOOL_STEPS + 1):
+        response = await ai.chat.completions.create(
+            model=AI_MODEL,
+            messages=messages,
+            max_tokens=8000,
+            # Oxirgi qadamda vositalarni bermaymiz, model javobni yakunlasin
+            **({"tools": tools} if tools and step < MAX_TOOL_STEPS else {}),
+        )
+        choice = response.choices[0]
+        msg = choice.message
+
+        if msg.tool_calls:
+            messages.append(msg.model_dump(exclude_none=True))
+            for call in msg.tool_calls:
+                log.info("Vosita: %s %s", call.function.name, call.function.arguments)
+                result = await websearch.run_tool(call.function.name, call.function.arguments)
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+            continue
+
+        text = (msg.content or "").strip()
+        if choice.finish_reason == "length":
+            text += "\n\n(Javob juda uzun bo'lib, kesildi. \"davom et\" deb yozing.)"
+        elif choice.finish_reason == "content_filter":
+            return "Kechirasiz, bu so'rovga javob bera olmayman."
+        return text or "..."
+
+    return "Kechirasiz, javobni tayyorlab bo'lmadi. Savolni boshqacha yozib ko'ring."
 
 
 async def keep_typing(bot: Bot, chat_id: int, stop: asyncio.Event) -> None:
@@ -124,7 +158,8 @@ async def cmd_help(message: Message) -> None:
     if not is_allowed(message):
         return
     await message.answer(
-        "Menga oddiy xabar yozing — javob beraman. Oldingi xabarlarni eslab qolaman.\n\n"
+        "Menga oddiy xabar yozing — javob beraman. Oldingi xabarlarni eslab qolaman.\n"
+        "Yangiliklar yoki so'nggi ma'lumotlar kerak bo'lsa, ishonchli saytlardan qidirib, manbasini ko'rsataman.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -189,7 +224,7 @@ async def on_other(message: Message) -> None:
 async def main() -> None:
     bot = Bot(TELEGRAM_BOT_TOKEN, default=DefaultBotProperties(parse_mode=None))
     await storage.start()
-    log.info("Bot ishga tushdi (model: %s)", AI_MODEL)
+    log.info("Bot ishga tushdi (model: %s, qidiruv: %s)", AI_MODEL, "yoqilgan" if websearch.ENABLED else "o'chiq")
     try:
         await dp.start_polling(bot)
     finally:

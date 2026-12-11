@@ -1,6 +1,6 @@
 # Genty — shaxsiy AI yordamchi Telegram bot
 
-Python (aiogram 3) + DeepSeek API (`deepseek-flash`). Har bir foydalanuvchi bilan suhbatni eslab qoladi.
+Python (aiogram 3) + DeepSeek API (`deepseek-flash`). Har bir foydalanuvchi bilan suhbatni eslab qoladi va kerak bo'lganda faqat ishonchli saytlardan internetda qidiradi.
 
 ## 1. Kerakli kalitlar
 
@@ -11,7 +11,8 @@ Python (aiogram 3) + DeepSeek API (`deepseek-flash`). Har bir foydalanuvchi bila
    4. BotFather `123456789:AA...` ko'rinishidagi token beradi. Uni hech kimga ko'rsatmang.
    5. Ixtiyoriy: `/setdescription`, `/setuserpic` bilan tavsif va rasm qo'yish mumkin.
 2. **DeepSeek API kalit:** https://platform.deepseek.com → API keys → Create new API key (hisobga balans qo'shish kerak).
-3. **Telegram ID ingiz:** botni ishga tushirgach `/id` yozing (yoki @userinfobot). Bu ID ni `ALLOWED_USER_IDS` ga qo'ysangiz, bot faqat sizga javob beradi.
+3. **Tavily API kalit (internetda qidirish uchun, ixtiyoriy):** https://tavily.com → Sign up → API key (`tvly-...`). Bepul tarifda oyiga ma'lum miqdorda qidiruv beriladi. Kalit bo'lmasa, bot qidiruvsiz ishlayveradi.
+4. **Telegram ID ingiz:** botni ishga tushirgach `/id` yozing (yoki @userinfobot). Bu ID ni `ALLOWED_USER_IDS` ga qo'ysangiz, bot faqat sizga javob beradi.
 
 ## 2. Kompyuterda ishga tushirish
 
@@ -27,7 +28,7 @@ python bot.py
 
 1. Kodni GitHub repo'ga yuklang (`.env` faylini YUKLAMANG — u `.gitignore` da).
 2. https://railway.com → New Project → Deploy from GitHub repo → repo'ni tanlang.
-3. Service → **Variables** bo'limiga qo'shing: `TELEGRAM_BOT_TOKEN`, `DEEPSEEK_API_KEY`, `ALLOWED_USER_IDS`.
+3. Service → **Variables** bo'limiga qo'shing: `TELEGRAM_BOT_TOKEN`, `DEEPSEEK_API_KEY`, `TAVILY_API_KEY`, `ALLOWED_USER_IDS`.
 4. **Ma'lumotlar bazasi:** loyihada **+ New → Database → PostgreSQL** ni bosing. Keyin bot service'ining Variables bo'limiga `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` qo'shing. Bot jadvalni o'zi yaratadi.
 5. Deploy tugagach, **Logs** da `Bot ishga tushdi` yozuvi chiqadi. Botga Telegram'da `/start` yozing.
 
@@ -48,8 +49,17 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `AI_MODEL` | deepseek-flash | Kuchliroq: `deepseek-v4-pro` |
 | `AI_BASE_URL` | https://api.deepseek.com | OpenAI-mos boshqa xizmatga o'tish uchun |
 | `HISTORY_LIMIT` | 20 | Eslab qolinadigan xabarlar soni |
+| `TRUSTED_DOMAINS` | (yuqoridagi ro'yxat) | Qidiriladigan ishonchli saytlar |
+| `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
 | `SYSTEM_PROMPT` | — | Bot xarakterini to'liq o'zgartirish |
+
+## Internetda qidirish
+
+- Bot yangiliklar, kurslar, qonunlar va so'nggi voqealar haqida so'ralganda o'zi qidiradi va javob oxirida manbalarni ko'rsatadi.
+- Qidiruv va sahifa o'qish **faqat** `TRUSTED_DOMAINS` ro'yxatidagi saytlar bilan ishlaydi (subdomenlar ham, masalan `uz.wikipedia.org`). Boshqa saytni bot ochmaydi.
+- Standart ro'yxat `websearch.py` ichida: wikipedia.org, britannica.com, gov.uz, lex.uz, president.uz, stat.uz, cbu.uz, uza.uz, kun.uz, gazeta.uz, daryo.uz, podrobno.uz, reuters.com, apnews.com, bbc.com, aljazeera.com, who.int, un.org, worldbank.org, imf.org, nature.com, nih.gov, github.com, stackoverflow.com, developer.mozilla.org, python.org.
+- O'z ro'yxatingizni berish uchun: `TRUSTED_DOMAINS=wikipedia.org,kun.uz,lex.uz` (vergul bilan). Bu standart ro'yxatni to'liq almashtiradi.
 
 ## Ma'lumot saqlash
 
