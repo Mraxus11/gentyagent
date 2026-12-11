@@ -1,0 +1,4 @@
+aiogram>=3.34,<4
+openai>=1.50
+asyncpg>=0.30
+python-dotenv>=1.0

@@ -1,0 +1,200 @@
+"""Shaxsiy AI yordamchi Telegram bot (aiogram 3 + DeepSeek API)."""
+
+import asyncio
+import logging
+import os
+from collections import defaultdict
+
+import openai
+from aiogram import Bot, Dispatcher, F
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ChatAction
+from aiogram.filters import Command, CommandStart
+from aiogram.types import Message
+from dotenv import load_dotenv
+
+from storage import make_storage
+
+load_dotenv()
+
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+DEEPSEEK_API_KEY = os.environ["DEEPSEEK_API_KEY"]
+AI_BASE_URL = os.getenv("AI_BASE_URL", "https://api.deepseek.com")
+AI_MODEL = os.getenv("AI_MODEL", "deepseek-flash")  # yoki deepseek-v4-pro
+BOT_NAME = os.getenv("BOT_NAME", "Genty")
+HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))  # har foydalanuvchi uchun xabarlar soni
+RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))  # shundan eski xabarlar o'chadi (0 = o'chirmaslik)
+DATABASE_URL = os.getenv("DATABASE_URL")
+# Vergul bilan ajratilgan Telegram user ID lar. Bo'sh bo'lsa, hamma foydalana oladi.
+ALLOWED_USER_IDS = {
+    int(x) for x in os.getenv("ALLOWED_USER_IDS", "").replace(" ", "").split(",") if x
+}
+
+SYSTEM_PROMPT = os.getenv(
+    "SYSTEM_PROMPT",
+    f"""Sen {BOT_NAME} — Telegramdagi shaxsiy AI yordamchisan.
+Foydalanuvchi qaysi tilda yozsa (o'zbek, rus, ingliz va h.k.), o'sha tilda javob ber.
+Javoblaring aniq, foydali va qisqa bo'lsin; kerak bo'lganda batafsil tushuntir.
+Telegram'da o'qish qulay bo'lishi uchun oddiy matn yoz: sarlavha (#) va jadval ishlatma,
+ro'yxatlar uchun oddiy "-" yoki raqamlardan foydalan.""",
+)
+
+TELEGRAM_LIMIT = 4096
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("genty")
+
+ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
+dp = Dispatcher()
+
+storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
+user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+
+def is_allowed(message: Message) -> bool:
+    return not ALLOWED_USER_IDS or (message.from_user and message.from_user.id in ALLOWED_USER_IDS)
+
+
+def split_text(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
+    """Uzun matnni Telegram limitiga sig'adigan bo'laklarga ajratadi."""
+    chunks = []
+    while len(text) > limit:
+        cut = text.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = text.rfind(" ", 0, limit)
+        if cut <= 0:
+            cut = limit
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip()
+    if text:
+        chunks.append(text)
+    return chunks
+
+
+def trimmed_history(history: list[dict]) -> list[dict]:
+    """API birinchi xabar 'user' bo'lishini talab qiladi — boshidagi 'assistant'larni olib tashlaymiz."""
+    msgs = list(history)
+    while msgs and msgs[0]["role"] != "user":
+        msgs.pop(0)
+    return msgs
+
+
+async def ask_ai(history: list[dict]) -> str:
+    response = await ai.chat.completions.create(
+        model=AI_MODEL,
+        messages=[{"role": "system", "content": SYSTEM_PROMPT}, *trimmed_history(history)],
+        max_tokens=8000,
+    )
+    choice = response.choices[0]
+    text = (choice.message.content or "").strip()
+    if choice.finish_reason == "length":
+        text += "\n\n(Javob juda uzun bo'lib, kesildi. \"davom et\" deb yozing.)"
+    elif choice.finish_reason == "content_filter":
+        return "Kechirasiz, bu so'rovga javob bera olmayman."
+    return text or "..."
+
+
+async def keep_typing(bot: Bot, chat_id: int, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await bot.send_chat_action(chat_id, ChatAction.TYPING)
+        except Exception:  # noqa: BLE001 — typing ko'rsatkichi muhim emas
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=4)
+        except asyncio.TimeoutError:
+            pass
+
+
+@dp.message(CommandStart())
+async def cmd_start(message: Message) -> None:
+    if not is_allowed(message):
+        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
+        return
+    name = message.from_user.first_name if message.from_user else ""
+    await message.answer(
+        f"Salom, {name}! Men {BOT_NAME} — sizning shaxsiy AI yordamchingizman.\n"
+        "Istalgan savolingizni yozing.\n\n"
+        "/reset — suhbatni yangidan boshlash\n/help — yordam"
+    )
+
+
+@dp.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    if not is_allowed(message):
+        return
+    await message.answer(
+        "Menga oddiy xabar yozing — javob beraman. Oldingi xabarlarni eslab qolaman.\n\n"
+        "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
+    )
+
+
+@dp.message(Command("id"))
+async def cmd_id(message: Message) -> None:
+    await message.answer(f"Sizning Telegram ID: {message.from_user.id}")
+
+
+@dp.message(Command("reset"))
+async def cmd_reset(message: Message) -> None:
+    if not is_allowed(message):
+        return
+    await storage.clear(message.from_user.id)
+    await message.answer("Suhbat tozalandi. Yangidan boshlaymiz!")
+
+
+@dp.message(F.text)
+async def on_text(message: Message, bot: Bot) -> None:
+    if not is_allowed(message):
+        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
+        return
+
+    user_id = message.from_user.id
+    async with user_locks[user_id]:  # bir foydalanuvchining xabarlari navbat bilan
+        history = await storage.get(user_id)
+        history.append({"role": "user", "content": message.text})
+
+        stop = asyncio.Event()
+        typing = asyncio.create_task(keep_typing(bot, message.chat.id, stop))
+        try:
+            answer = await ask_ai(history)
+        except openai.RateLimitError:
+            await message.answer("Hozir so'rovlar juda ko'p. Birozdan keyin qayta urinib ko'ring.")
+            return
+        except openai.APIStatusError as e:
+            log.exception("AI API xatosi")
+            await message.answer(f"AI xizmatida xatolik ({e.status_code}). Keyinroq urinib ko'ring.")
+            return
+        except openai.APIConnectionError:
+            await message.answer("AI xizmatiga ulanib bo'lmadi. Keyinroq urinib ko'ring.")
+            return
+        finally:
+            stop.set()
+            await typing
+
+        # Faqat muvaffaqiyatli javobdan keyin ikkalasini ham saqlaymiz
+        await storage.add(user_id, "user", message.text)
+        await storage.add(user_id, "assistant", answer)
+
+    for chunk in split_text(answer):
+        await message.answer(chunk)
+
+
+@dp.message()
+async def on_other(message: Message) -> None:
+    if not is_allowed(message):
+        return
+    await message.answer("Hozircha faqat matnli xabarlarni tushunaman.")
+
+
+async def main() -> None:
+    bot = Bot(TELEGRAM_BOT_TOKEN, default=DefaultBotProperties(parse_mode=None))
+    await storage.start()
+    log.info("Bot ishga tushdi (model: %s)", AI_MODEL)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await storage.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
