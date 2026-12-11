@@ -53,6 +53,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
 | `CHANNEL_ID` | — | O'z kanalingiz (`@username` yoki `-100...`) |
 | `RICH_MESSAGES` | true | Telegram rich message formatini ishlatish |
+| `STREAMING` | true | Javobni yozilish jarayonida jonli ko'rsatish ("O'ylanmoqda…", qidiruv holati, matn oqimi) |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
 | `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
@@ -70,6 +71,8 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 
 - Bot javoblari Telegram'ning yangi **rich message** formatida keladi (Bot API 10.1+): sarlavhalar, **qalin**/*kursiv*, ro'yxatlar, jadvallar, iqtiboslar, kod bloklari, spoilerlar, havolalar.
 - Rich message ishlamasa (masalan, eski Telegram ilova yoki cheklov), bot avtomatik oddiy HTML formatlashga o'tadi, u ham bo'lmasa oddiy matn yuboradi. O'chirish: `RICH_MESSAGES=false`.
+- **Jonli javob (Bot API 10.1, `sendRichMessageDraft`):** shaxsiy chatda bot avval "O'ylanmoqda…" blokini, keyin "🔎 Qidirilmoqda…", "📡 Kanal o'qilmoqda…" kabi bosqichlarni ko'rsatadi va javob yozilayotgan paytda matnni jonli chiqaradi. Oxirida to'liq javob oddiy xabar sifatida saqlanadi. `AI_THINKING=enabled` bo'lsa, model fikrining qisqa qismi ham ko'rinadi.
+- Javoblarda jadvallar, LaTeX formulalar (`$x^2$`, `$$...$$`), vazifalar ro'yxati (`- [ ]`) va ajratgichlar ishlatiladi.
 - Bot xabaridan biror qismni iqtibos qilib (yoki shunchaki javob qilib) savol bersangiz, bot aynan o'sha qism haqida javob beradi va javobni xabaringizga bog'laydi.
 - Forward qilingan xabarlarni manbasi bilan, formatlangan xabarlarni esa yashirin havolalari bilan tushunadi.
 

@@ -50,7 +50,11 @@ SYSTEM_PROMPT = os.getenv(
 Foydalanuvchi qaysi tilda yozsa (o'zbek, rus, ingliz va h.k.), o'sha tilda javob ber.
 Javoblaring aniq, foydali va qisqa bo'lsin; kerak bo'lganda batafsil tushuntir.
 Javoblarni Markdown bilan chiroyli formatla: **qalin**, *kursiv*, `kod`, ```kod bloki```,
-[matn](https://havola), "> iqtibos", ||spoiler||, ro'yxatlar, kerak bo'lsa "## sarlavha" va jadval.
+[matn](https://havola), "> iqtibos", ||spoiler||, ro'yxatlar, kerak bo'lsa "## sarlavha" va "---" ajratgich.
+Taqqoslash, narxlar, jadval ma'lumotlari uchun Markdown jadval (| a | b |) ishlat.
+Matematika va formulalarni LaTeX bilan yoz: qator ichida $x^2+1$, alohida qatorda $$\\int_0^1 x\\,dx$$.
+Reja yoki vazifalar ro'yxati uchun "- [ ] vazifa" / "- [x] bajarilgan" ko'rinishini ishlat.
+Pul summalarida "$" belgisini ishlatma (formula deb tushuniladi): "5 USD" yoki "5 dollar" deb yoz.
 Haddan oshirma: qisqa javobga sarlavha qo'yma. Mos joylarda mavzuga mos emojidan foydalan
 (har xabarda 1-4 ta, ma'nosiz to'ldirma).""",
 )
@@ -147,7 +151,55 @@ async def _run_calls(calls: list[dict]) -> list[dict]:
     ]
 
 
-async def ask_ai(history: list[dict], model: str = AI_MODEL) -> str:
+async def _complete(drafter, **kwargs) -> tuple[str, list[dict], str | None, str]:
+    """Bitta so'rov. drafter berilsa, javob oqim (stream) bilan olinadi va yozilayotgan matn
+    foydalanuvchiga qoralama sifatida ko'rsatib boriladi.
+    (matn, chaqiruvlar, finish_reason, reasoning) qaytaradi."""
+    if drafter is None or not drafter.enabled:
+        response = await ai.chat.completions.create(**kwargs)
+        choice = response.choices[0]
+        calls = [
+            {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
+            for c in (choice.message.tool_calls or [])
+        ]
+        reasoning = getattr(choice.message, "reasoning_content", None) or ""
+        return choice.message.content or "", calls, choice.finish_reason, reasoning
+
+    stream = await ai.chat.completions.create(stream=True, **kwargs)
+    content, reasoning, finish, parts = "", "", None, {}
+    async for chunk in stream:
+        if not chunk.choices:
+            continue
+        ch = chunk.choices[0]
+        finish = ch.finish_reason or finish
+        delta = ch.delta
+        for tc in delta.tool_calls or []:
+            part = parts.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})
+            if tc.id:
+                part["id"] = tc.id
+            if tc.function and tc.function.name:
+                part["name"] += tc.function.name
+            if tc.function and tc.function.arguments:
+                part["arguments"] += tc.function.arguments
+        # Thinking yoqilgan bo'lsa (AI_THINKING=enabled), model fikrining oxirgi qatorini ko'rsatamiz
+        r = getattr(delta, "reasoning_content", None)
+        if r and not content:
+            reasoning += r
+            last = reasoning.strip().splitlines()[-1:] or [""]
+            if last[0] and len(reasoning) % 200 < len(r):
+                await drafter.thinking("💭 " + last[0][:120])
+        if delta.content:
+            content += delta.content
+            if not parts:
+                await drafter.update(dsml.visible_prefix(content))
+    calls = [
+        {"id": p["id"] or f"call_{i}", "type": "function", "function": {"name": p["name"], "arguments": p["arguments"]}}
+        for i, p in sorted(parts.items())
+    ]
+    return content, calls, finish, reasoning
+
+
+async def ask_ai(history: list[dict], model: str = AI_MODEL, drafter=None) -> str:
     messages = [{"role": "system", "content": build_system_prompt()}, *trimmed_history(history)]
     tools = (
         (websearch.TOOLS if websearch.ENABLED else [])
@@ -158,7 +210,8 @@ async def ask_ai(history: list[dict], model: str = AI_MODEL) -> str:
 
     for step in range(MAX_TOOL_STEPS + 1):
         last_step = step == MAX_TOOL_STEPS
-        response = await ai.chat.completions.create(
+        content, calls, finish, reasoning = await _complete(
+            drafter,
             model=model,
             messages=messages,
             max_tokens=8000,
@@ -167,33 +220,33 @@ async def ask_ai(history: list[dict], model: str = AI_MODEL) -> str:
             # Oxirgi qadamda vositalarni bermaymiz, model javobni yakunlasin
             **({"tools": tools} if tools and not last_step else {}),
         )
-        choice = response.choices[0]
-        msg = choice.message
 
-        if msg.tool_calls:
-            messages.append(msg.model_dump(exclude_none=True))
-            calls = [
-                {"id": c.id, "function": {"name": c.function.name, "arguments": c.function.arguments}}
-                for c in msg.tool_calls
-            ]
+        if calls:
+            assistant = {"role": "assistant", "content": content or None, "tool_calls": calls}
+            if reasoning:  # DeepSeek thinking rejimida vosita chaqiruvidan keyin buni qaytarish kerak
+                assistant["reasoning_content"] = reasoning
+            messages.append(assistant)
+            if drafter:
+                await drafter.status([c["function"]["name"] for c in calls])
             messages.extend(await _run_calls(calls))
             continue
 
-        content = msg.content or ""
         # Model chaqiruvni matn ichida DSML belgilari bilan yozib yuborgan bo'lsa
         if dsml.has_markup(content):
             calls = dsml.parse_calls(content) if tools and not last_step else []
             if calls:
                 log.warning("Matn ichidagi DSML chaqiruvlar bajarilmoqda: %s", len(calls))
                 messages.append({"role": "assistant", "content": dsml.strip_markup(content), "tool_calls": calls})
+                if drafter:
+                    await drafter.status([c["function"]["name"] for c in calls])
                 messages.extend(await _run_calls(calls))
                 continue
             content = dsml.strip_markup(content)
 
         text = content.strip()
-        if choice.finish_reason == "length":
+        if finish == "length":
             text += "\n\n(Javob juda uzun bo'lib, kesildi. \"davom et\" deb yozing.)"
-        elif choice.finish_reason == "content_filter":
+        elif finish == "content_filter":
             return "Kechirasiz, bu so'rovga javob bera olmayman."
         return text or "Kechirasiz, javobni tayyorlab bo'lmadi. Savolni boshqacha yozib ko'ring."
 
@@ -288,8 +341,16 @@ async def handle_turn(
 
         stop = asyncio.Event()
         typing = asyncio.create_task(keep_typing(bot, message.chat.id, stop))
+        # Shaxsiy chatda javob yozilayotganini jonli ko'rsatamiz (Bot API 10.1 qoralama)
+        drafter = (
+            formatting.Drafter(bot, message.chat.id)
+            if formatting.STREAMING and formatting.RICH_MESSAGES and getattr(message.chat, "type", None) == "private"
+            else None
+        )
+        if drafter:
+            await drafter.thinking()
         try:
-            answer = await ask_ai(history, model=model)
+            answer = await ask_ai(history, model=model, drafter=drafter)
         except openai.RateLimitError:
             await message.answer("Hozir so'rovlar juda ko'p. Birozdan keyin qayta urinib ko'ring.")
             return

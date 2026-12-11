@@ -237,3 +237,83 @@ def rich_plain_text(obj, limit: int = 1500) -> str:
     data = obj.model_dump(exclude_none=True) if hasattr(obj, "model_dump") else obj
     walk(data)
     return " ".join(t.strip() for t in out if t and t.strip() and not t.startswith(("http", "tg://")))[:limit]
+
+
+STREAMING = os.getenv("STREAMING", "true").lower() not in ("0", "false", "no")
+
+TOOL_STATUS = {
+    "web_search": "🔎 Ishonchli saytlardan qidirilmoqda...",
+    "open_page": "📄 Sahifa o'qilmoqda...",
+    "read_telegram_channel": "📡 Kanal postlari o'qilmoqda...",
+    "find_telegram_channels": "🔭 Kanallar qidirilmoqda...",
+    "channel_stats": "📊 Statistika yig'ilmoqda...",
+    "draft_channel_post": "✍️ Post tayyorlanmoqda...",
+}
+
+
+class Drafter:
+    """Javobni yozilish jarayonida ko'rsatadi (Bot API 10.1: sendRichMessageDraft).
+
+    Faqat shaxsiy chatda ishlaydi. Qoralama vaqtinchalik: yakuniy javob baribir send_rich bilan yuboriladi.
+    Xato bo'lsa jim o'tkazib yuboradi (chala Markdown ba'zan qabul qilinmaydi).
+    """
+
+    INTERVAL = 0.8
+
+    def __init__(self, bot, chat_id: int):
+        import random
+
+        self.bot = bot
+        self.chat_id = chat_id
+        self.draft_id = random.randint(1, 2**31 - 1)
+        self.enabled = True
+        self.failures = 0
+        self._last = 0.0
+        self._shown = ""
+
+    async def thinking(self, text: str = "O'ylanmoqda…") -> None:
+        """"Thinking…" bloki (faqat qoralamada ishlaydi): animatsiyali o'ylash/jarayon ko'rsatkichi."""
+        from aiogram.types import InputRichBlockThinking
+
+        await self._send(f"<thinking>{text}", {"blocks": [InputRichBlockThinking(text=text)]}, force=True)
+
+    async def update(self, md_text: str, force: bool = False) -> None:
+        import premium_emoji
+
+        md_text = md_text.strip()
+        if md_text:
+            await self._send(md_text, {"markdown": premium_emoji.apply(md_text)}, force)
+
+    async def _send(self, key: str, payload: dict, force: bool = False) -> None:
+        import time
+
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.types import InputRichMessage
+
+        if not self.enabled or key == self._shown:
+            return
+        now = time.monotonic()
+        if not force and now - self._last < self.INTERVAL:
+            return
+        self._last = now
+        try:
+            await self.bot.send_rich_message_draft(
+                chat_id=self.chat_id,
+                draft_id=self.draft_id,
+                rich_message=InputRichMessage(**payload),
+            )
+            self._shown = key
+            self.failures = 0
+        except TelegramBadRequest as e:
+            # Chala formatlash (yopilmagan ** yoki $) — keyingi bo'lakda o'tib ketadi
+            self.failures += 1
+            log.debug("Qoralama yuborilmadi: %s", e)
+        except Exception as e:  # noqa: BLE001
+            self.failures += 3
+            log.warning("Qoralama xatosi: %s", e)
+        if self.failures >= 6:
+            self.enabled = False
+
+    async def status(self, tool_names: list[str]) -> None:
+        labels = list(dict.fromkeys(TOOL_STATUS.get(n, "⚙️ Ishlanmoqda...") for n in tool_names))
+        await self.thinking(" ".join(labels))

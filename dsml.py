@@ -67,3 +67,15 @@ def strip_markup(text: str | None) -> str:
     text = _BLOCK_RE.sub("", text)
     text = _ANY_TAG_RE.sub("", text)
     return text.strip()
+
+
+_START_RE = re.compile(r"<\s*[｜|]")
+
+
+def visible_prefix(text: str) -> str:
+    """Oqim (streaming) paytida: DSML belgilari boshlangan joygacha bo'lgan matn.
+
+    "<｜" yoki "<|" ko'rinsa, undan keyingi qism foydalanuvchiga ko'rsatilmaydi.
+    """
+    m = _START_RE.search(text)
+    return text[: m.start()] if m else text
