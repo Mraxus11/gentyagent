@@ -20,7 +20,7 @@ import channel
 import dsml
 import formatting
 import premium_emoji
-import stats_widget
+import stats
 import tgchannels
 import websearch
 from storage import make_storage
@@ -63,7 +63,6 @@ log = logging.getLogger("genty")
 ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
 dp = Dispatcher()
 dp.include_router(channel.router)
-dp.include_router(stats_widget.router)
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
 user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -257,7 +256,7 @@ async def cmd_stat(message: Message, bot: Bot) -> None:
         await message.answer("Kanal ulanmagan yoki ruxsat yo'q.")
         return
     result = await channel.compute_stats(bot)
-    await stats_widget.send(bot, message.chat.id, result)  # widget bo'lmasa, matnli statistika
+    await stats.send(bot, message.chat.id, result)
 
 
 @dp.message(Command("id"))

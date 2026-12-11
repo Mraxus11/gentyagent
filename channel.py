@@ -22,7 +22,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from dotenv import load_dotenv
 
 import formatting
-import stats_widget
+import stats as stats_text
 import tgchannels
 
 load_dotenv()
@@ -208,9 +208,9 @@ async def stats(posts: int = 20) -> dict:
     if ctx is None or ctx.user_id not in OWNER_IDS:
         return {"error": "Kanal statistikasini faqat egasi ko'ra oladi."}
     result = await compute_stats(ctx.bot, posts)
-    # Shaxsiy chatda grafikli widget ham ko'rsatamiz (Bot API 10.4)
+    # Shaxsiy chatda jadval va grafikli statistikani darhol ko'rsatamiz
     if ctx.chat_id == ctx.user_id:
-        await stats_widget.send(ctx.bot, ctx.chat_id, result)
+        await stats_text.send(ctx.bot, ctx.chat_id, result)
         result["shown"] = (
             "Statistika (jadval/grafik) foydalanuvchiga allaqachon ko'rsatildi. Raqamlarni takrorlama, "
             "faqat qisqa tahlil va 2-3 ta amaliy maslahat ber."
