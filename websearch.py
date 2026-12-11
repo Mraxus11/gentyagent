@@ -89,6 +89,16 @@ def is_trusted(url: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in TRUSTED_DOMAINS)
 
 
+async def search_domains(query: str, domains: list[str], max_results: int = 10) -> list[dict]:
+    """Berilgan saytlar ichida qidirish (masalan, Telegram kanal kataloglari)."""
+    r = await _client.post(
+        f"{TAVILY_URL}/search",
+        json={"query": query, "max_results": max_results, "include_domains": domains},
+    )
+    r.raise_for_status()
+    return r.json().get("results", [])
+
+
 async def web_search(query: str, news: bool = False) -> dict:
     r = await _client.post(
         f"{TAVILY_URL}/search",

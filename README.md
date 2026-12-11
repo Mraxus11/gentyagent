@@ -52,6 +52,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `TRUSTED_DOMAINS` | (yuqoridagi ro'yxat) | Qidiriladigan ishonchli saytlar |
 | `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
+| `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
 | `SYSTEM_PROMPT` | — | Bot xarakterini to'liq o'zgartirish |
@@ -67,6 +68,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 
 - Botga kanal nomini yoki havolasini yozing: "@kunuzofficial da bugun nima yangilik?", "t.me/durov oxirgi 5 ta postini xulosa qil", "@kanal da 'dollar' haqida nima yozilgan?".
 - Faqat **ochiq** kanallar o'qiladi (`t.me/s/kanal` sahifasi orqali). Login, telefon raqam yoki API kalit kerak emas.
+- "AI agentlar haqida kanal top" desangiz, bot kanallarni internetdan (t.me, tgstat, telemetr) qidirib topadi va keyin o'qiydi. Buning uchun `TAVILY_API_KEY` kerak.
 - Bitta so'rovda ko'pi bilan 30 ta post o'qiladi, bot ularni xulosa qilib, muhim postlarga havola beradi.
 - [specialteam/TelegramScraper](https://github.com/specialteam/TelegramScraper) (MIT litsenziya, `telegram-channel-scraper==2.0.0`) kutubxonasidan foydalaniladi.
 - O'chirish uchun: `TG_CHANNELS_ENABLED=false`.
