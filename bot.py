@@ -17,6 +17,7 @@ from aiogram.types import Message
 from dotenv import load_dotenv
 
 import channel
+import chess_game
 import dsml
 import formatting
 import premium_emoji
@@ -67,6 +68,7 @@ log = logging.getLogger("genty")
 ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
 dp = Dispatcher()
 dp.include_router(channel.router)
+dp.include_router(chess_game.router)
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
 user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -130,6 +132,8 @@ def build_system_prompt() -> str:
 
 
 async def run_tool(name: str, arguments: str) -> str:
+    if name == "start_chess_game":
+        return await chess_game.run_tool(arguments)
     if name in ("draft_channel_post", "channel_stats") and channel.ENABLED:
         return await channel.run_tool(name, arguments)
     if name in ("read_telegram_channel", "find_telegram_channels") and tgchannels.ENABLED:
@@ -206,6 +210,7 @@ async def ask_ai(history: list[dict], model: str = AI_MODEL, drafter=None) -> st
         + (tgchannels.TOOLS if tgchannels.ENABLED else [])
         + (tgchannels.FIND_TOOLS if tgchannels.ENABLED and websearch.ENABLED else [])
         + (channel.TOOLS if channel.ENABLED else [])
+        + chess_game.TOOLS
     )
 
     for step in range(MAX_TOOL_STEPS + 1):
@@ -287,7 +292,8 @@ async def cmd_help(message: Message) -> None:
         "Yangiliklar yoki so'nggi ma'lumotlar kerak bo'lsa, ishonchli saytlardan qidirib, manbasini ko'rsataman.\n"
         "Rasm yuborsangiz, unda nima borligini tushuntiraman. Rasm ostiga savol ham yozishingiz mumkin.\n"
         "Ochiq Telegram kanalini o'qib, xulosa qilib beraman (masalan: \"@kunuzofficial da bugun nima yangilik?\").\n"
-        "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n\n"
+        "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n"
+        "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -301,6 +307,14 @@ async def cmd_emoji(message: Message) -> None:
         ("Saqlangan premium emojilar: " + " ".join(have)) if have else
         "Hali premium emoji yo'q. Menga premium emojilaringizni yuboring, eslab qolaman."
     )
+
+
+@dp.message(Command("chess", "shaxmat"))
+async def cmd_chess(message: Message, bot: Bot) -> None:
+    """/chess — oqlar bilan, /chess qora — qoralar bilan o'ynash."""
+    if not is_allowed(message):
+        return
+    await chess_game.cmd_chess(message, bot)
 
 
 @dp.message(Command("stat"))

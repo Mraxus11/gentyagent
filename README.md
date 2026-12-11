@@ -53,6 +53,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
 | `CHANNEL_ID` | — | O'z kanalingiz (`@username` yoki `-100...`) |
 | `RICH_MESSAGES` | true | Telegram rich message formatini ishlatish |
+| `CHESS_DEPTH` | 3 | Shaxmat AI kuchi (2–4) |
 | `STREAMING` | true | Javobni yozilish jarayonida jonli ko'rsatish ("O'ylanmoqda…", qidiruv holati, matn oqimi) |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
 | `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
@@ -125,6 +126,15 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - `DATABASE_URL` bo'lmasa, tarix faqat operativ xotirada turadi (qayta ishga tushsa tozalanadi).
 
 Bazani qo'lda boshqarish shart emas: jadval, tozalash va hajm cheklovi kod ichida avtomatik.
+
+## ♟ Shaxmat
+
+`/chess` (yoki "shaxmat o'ynaymiz" deb yozing) — chatga tugmali shaxmat taxtasi keladi. Donani bosing (ko'k bo'ladi), keyin boradigan katakni bosing: yashil "•" — bo'sh katak, qizil — urish. Genty javob yurishini o'zi qiladi. `/chess qora` — qoralar bilan o'ynash.
+
+- Barcha qoidalar bor: rokirovka, en passant, piyodaning farzinga aylanishi, shax, mat, pat, durang.
+- Shaxmat dvigateli (`chess_engine.py`) tashqi kutubxonasiz yozilgan, perft testlari bilan tekshirilgan.
+- Kuchi: `CHESS_DEPTH` (standart 3; 2 — osonroq, 4 — kuchliroq, lekin sekinroq).
+- O'yin holati xotirada saqlanadi: bot qayta ishga tushsa, joriy o'yin yo'qoladi.
 
 ## Litsenziya
 
