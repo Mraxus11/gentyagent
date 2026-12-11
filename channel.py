@@ -209,8 +209,12 @@ async def stats(posts: int = 20) -> dict:
         return {"error": "Kanal statistikasini faqat egasi ko'ra oladi."}
     result = await compute_stats(ctx.bot, posts)
     # Shaxsiy chatda grafikli widget ham ko'rsatamiz (Bot API 10.4)
-    if ctx.chat_id == ctx.user_id and await stats_widget.send(ctx.bot, ctx.chat_id, result):
-        result["widget"] = "Foydalanuvchiga grafikli statistika paneli (widget) ko'rsatildi; matnda faqat qisqa tahlil va maslahat ber, raqamlarni takrorlama."
+    if ctx.chat_id == ctx.user_id:
+        await stats_widget.send(ctx.bot, ctx.chat_id, result)
+        result["shown"] = (
+            "Statistika (jadval/grafik) foydalanuvchiga allaqachon ko'rsatildi. Raqamlarni takrorlama, "
+            "faqat qisqa tahlil va 2-3 ta amaliy maslahat ber."
+        )
     result.pop("series", None)
     return result
 

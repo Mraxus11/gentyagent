@@ -257,11 +257,7 @@ async def cmd_stat(message: Message, bot: Bot) -> None:
         await message.answer("Kanal ulanmagan yoki ruxsat yo'q.")
         return
     result = await channel.compute_stats(bot)
-    if not await stats_widget.send(bot, message.chat.id, result):
-        await message.answer(
-            f"📊 {result.get('title')}: {result.get('subscribers')} obunachi, "
-            f"o'rtacha ko'rish {result.get('avg_views', '-')}, qamrov {result.get('avg_reach_percent', '-')}%"
-        )
+    await stats_widget.send(bot, message.chat.id, result)  # widget bo'lmasa, matnli statistika
 
 
 @dp.message(Command("id"))

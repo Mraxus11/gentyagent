@@ -93,7 +93,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - **Havola tugmalari:** "ostiga 'Saytga o'tish' tugmasi qo'y, havola https://..." desangiz, post ostida tugma bo'ladi.
 - "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
 
-**Statistika widgeti (Bot API 10.4):** "kanal statistikasi" yoki `/stat` desangiz, chatda interaktiv panel chiqadi: obunachilar, o'rtacha ko'rish, qamrov, so'nggi 20 post grafigi, top postlar va **🔄 Yangilash** tugmasi. Widget faqat shaxsiy chatda ishlaydi; ilova eski bo'lsa, oddiy matnli statistika keladi.
+**Statistika widgeti (Bot API 10.4):** "kanal statistikasi" yoki `/stat` desangiz, chatda interaktiv panel chiqadi: obunachilar, o'rtacha ko'rish, qamrov, so'nggi 20 post grafigi, top postlar va **🔄 Yangilash** tugmasi. Widget faqat shaxsiy chatda ishlaydi. **Muhim:** 2026-yil noyabridan Telegram oddiy botlarga widget yuborishni vaqtincha cheklagan (`INPUT_MEDIA_WIDGET_NOT_ALLOWED`). Shunday bo'lsa, bot avtomatik ravishda jadval, matnli grafik va top postlar havolalari bilan chiroyli statistika yuboradi; Telegram ruxsat berganda widget o'zi ishlay boshlaydi.
 
 **Cheklovlar:** Telegram botlarga to'liq statistikani (o'sish grafigi, obunachi manbalari) bermaydi. Postlar ko'rishlari faqat ochiq (username'li) kanalda olinadi. Qoralamalar operativ xotirada turadi, bot qayta ishga tushsa, eski tugmalar ishlamaydi.
 

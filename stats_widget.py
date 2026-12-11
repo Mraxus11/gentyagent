@@ -62,8 +62,58 @@ def build_data(result: dict) -> str:
     return raw
 
 
+# Telegram hozircha oddiy botlarga widget yuborishni cheklagan (INPUT_MEDIA_WIDGET_NOT_ALLOWED).
+# Bir marta shu xato kelsa, qayta urinmaymiz va chiroyli matnli statistikani yuboramiz.
+_not_allowed = False
+
+BARS = " ▁▂▃▄▅▆▇█"
+
+
+def _num(x) -> str:
+    if x is None:
+        return "—"
+    if x >= 1_000_000:
+        return f"{x / 1_000_000:.1f}M"
+    if x >= 1_000:
+        return f"{x / 1_000:.1f}K"
+    return str(x)
+
+
+def stats_markdown(result: dict) -> str:
+    """Widget ishlamaganda: rich message uchun Markdown (jadval + matnli grafik)."""
+    lines = [f"## 📊 {result.get('title') or 'Kanal'}", ""]
+    lines += [
+        "| Ko'rsatkich | Qiymat |",
+        "|---|---|",
+        f"| 👥 Obunachilar | **{_num(result.get('subscribers'))}** |",
+        f"| 👁 O'rtacha ko'rish | **{_num(result.get('avg_views'))}** |",
+        f"| 📈 Qamrov | **{result.get('avg_reach_percent', '—')}%** |",
+        f"| 🔝 Eng ko'p | {_num(result.get('max_views'))} |",
+        f"| 🔻 Eng kam | {_num(result.get('min_views'))} |",
+    ]
+    series = [p["views"] for p in (result.get("series") or [])][-20:]
+    if series:
+        m = max(series) or 1
+        spark = "".join(BARS[max(1, round(v / m * 8))] for v in series)
+        dates = [_date(p["date"]) for p in (result.get("series") or [])][-20:]
+        lines += ["", f"**So'nggi {len(series)} post ko'rishlari** ({dates[0]} — {dates[-1]}):", f"`{spark}`"]
+    top = (result.get("top_posts") or [])[:5]
+    if top:
+        lines += ["", "**🏆 Top postlar:**"]
+        for i, p in enumerate(top, 1):
+            title = (p.get("text") or "").replace("\n", " ").strip()[:50] or "post"
+            lines.append(f"{i}. [{title}]({p['url']}) — 👁 {_num(p.get('views'))}")
+    if result.get("note"):
+        lines += ["", f"> {result['note']}"]
+    return "\n".join(lines)
+
+
 async def send(bot: Bot, chat_id: int, result: dict) -> bool:
-    """Widgetni yuboradi. Ishlamasa (eski ilova, cheklov), False qaytaradi."""
+    """Widgetni yuboradi. Ishlamasa (cheklov, eski ilova), matnli statistika yuboradi va False qaytaradi."""
+    global _not_allowed
+    if _not_allowed:
+        await _send_text(bot, chat_id, result)
+        return False
     try:
         await bot.send_widget(
             chat_id=chat_id,
@@ -75,7 +125,16 @@ async def send(bot: Bot, chat_id: int, result: dict) -> bool:
         return True
     except Exception as e:  # noqa: BLE001
         log.warning("Widget yuborilmadi: %s", e)
+        if "NOT_ALLOWED" in str(e):
+            _not_allowed = True
+        await _send_text(bot, chat_id, result)
         return False
+
+
+async def _send_text(bot: Bot, chat_id: int, result: dict) -> None:
+    import formatting
+
+    await formatting.send_rich(bot, chat_id, stats_markdown(result))
 
 
 @router.widget_query()
