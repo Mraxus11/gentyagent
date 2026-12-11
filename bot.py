@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import re
 import logging
 import os
 from collections import defaultdict
@@ -17,6 +18,8 @@ from dotenv import load_dotenv
 
 import channel
 import dsml
+import formatting
+import premium_emoji
 import tgchannels
 import websearch
 from storage import make_storage
@@ -45,8 +48,10 @@ SYSTEM_PROMPT = os.getenv(
     f"""Sen {BOT_NAME} — Telegramdagi shaxsiy AI yordamchisan.
 Foydalanuvchi qaysi tilda yozsa (o'zbek, rus, ingliz va h.k.), o'sha tilda javob ber.
 Javoblaring aniq, foydali va qisqa bo'lsin; kerak bo'lganda batafsil tushuntir.
-Telegram'da o'qish qulay bo'lishi uchun oddiy matn yoz: sarlavha (#) va jadval ishlatma,
-ro'yxatlar uchun oddiy "-" yoki raqamlardan foydalan.""",
+Javoblarni Markdown bilan chiroyli formatla: **qalin**, *kursiv*, `kod`, ```kod bloki```,
+[matn](https://havola), "> iqtibos", ||spoiler||, ro'yxatlar, kerak bo'lsa "## sarlavha" va jadval.
+Haddan oshirma: qisqa javobga sarlavha qo'yma. Mos joylarda mavzuga mos emojidan foydalan
+(har xabarda 1-4 ta, ma'nosiz to'ldirma).""",
 )
 
 TELEGRAM_LIMIT = 4096
@@ -111,6 +116,11 @@ def build_system_prompt() -> str:
         )
     if channel.ENABLED:
         prompt += channel.PROMPT.format(channel=channel.CHANNEL_ID)
+    if premium_emoji.available():
+        prompt += (
+            "\n\nEgasining premium emojilari bor, ular avtomatik premium ko'rinishda chiqadi. "
+            "Mos kelsa, shularni afzal ko'r: " + " ".join(premium_emoji.available()[:80])
+        )
     return prompt
 
 
@@ -228,6 +238,17 @@ async def cmd_help(message: Message) -> None:
     )
 
 
+@dp.message(Command("emojilar"))
+async def cmd_emoji(message: Message) -> None:
+    if not is_allowed(message):
+        return
+    have = premium_emoji.available()
+    await message.answer(
+        ("Saqlangan premium emojilar: " + " ".join(have)) if have else
+        "Hali premium emoji yo'q. Menga premium emojilaringizni yuboring, eslab qolaman."
+    )
+
+
 @dp.message(Command("id"))
 async def cmd_id(message: Message) -> None:
     await message.answer(f"Sizning Telegram ID: {message.from_user.id}")
@@ -277,8 +298,7 @@ async def handle_turn(
         await storage.add(user_id, "user", stored_text)
         await storage.add(user_id, "assistant", answer)
 
-    for chunk in split_text(answer):
-        await message.answer(chunk)
+    await formatting.send_rich(bot, message.chat.id, answer)
 
 
 @dp.message(F.text)
@@ -286,7 +306,41 @@ async def on_text(message: Message, bot: Bot) -> None:
     if not is_allowed(message):
         await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
         return
-    await handle_turn(message, bot, message.text, message.text)
+    # Egasi premium emoji yuborsa, bot ularni eslab qoladi
+    learned = await premium_emoji.learn_from_message(message)
+    if learned and not re.search(r"\w", re.sub(r"[\W_]+", "", message.text or "")):
+        await message.answer(
+            f"✅ {learned} ta premium emoji saqlandi. Endi javoblarda shularni ishlataman.\n"
+            f"Hammasi: {' '.join(premium_emoji.available())}"
+        )
+        return
+    text = incoming_text(message)
+    await handle_turn(message, bot, text, text)
+
+
+def incoming_text(message: Message) -> str:
+    """Kelgan xabarni AI uchun matnga aylantiradi: yashirin havolalar va forward manbasi saqlanadi."""
+    try:
+        body = message.md_text if (message.entities or message.caption_entities) else None
+    except Exception:  # noqa: BLE001
+        body = None
+    body = body or message.text or message.caption or ""
+    origin = message.forward_origin
+    if origin is not None:
+        src = None
+        if getattr(origin, "chat", None) is not None:  # kanal yoki guruhdan
+            chat = origin.chat
+            src = chat.title or chat.username
+            if chat.username and getattr(origin, "message_id", None):
+                src += f" (https://t.me/{chat.username}/{origin.message_id})"
+        elif getattr(origin, "sender_user", None) is not None:
+            src = origin.sender_user.full_name
+        elif getattr(origin, "sender_user_name", None):
+            src = origin.sender_user_name
+        elif getattr(origin, "sender_chat", None) is not None:
+            src = origin.sender_chat.title
+        body = f"[Forward qilingan xabar, manba: {src or 'nomaʼlum'}]\n{body}"
+    return body
 
 
 def is_image_document(message: Message) -> bool:
@@ -306,6 +360,8 @@ async def on_image(message: Message, bot: Bot) -> None:
         await message.answer("Rasm juda katta (20 MB dan oshmasin).")
         return
 
+    if message.photo:
+        channel.last_photo[message.from_user.id] = message.photo[-1].file_id
     data = await bot.download(file)
     b64 = base64.b64encode(data.read()).decode()
     caption = (message.caption or "").strip()
@@ -330,6 +386,7 @@ async def on_other(message: Message) -> None:
 async def main() -> None:
     bot = Bot(TELEGRAM_BOT_TOKEN, default=DefaultBotProperties(parse_mode=None))
     await storage.start()
+    await premium_emoji.load(storage)
     log.info(
         "Bot ishga tushdi (model: %s, qidiruv: %s, kanallar: %s, o'z kanal: %s)",
         AI_MODEL,

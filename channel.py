@@ -21,6 +21,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from dotenv import load_dotenv
 
+import formatting
 import tgchannels
 
 load_dotenv()
@@ -46,8 +47,11 @@ class TurnContext:
 # Joriy suhbat (vositalar qoralamani kimga ko'rsatishni bilishi uchun)
 current: ContextVar[TurnContext | None] = ContextVar("current_turn", default=None)
 
-# draft_id -> matn (operativ xotirada; bot qayta ishga tushsa, eski tugmalar ishlamaydi)
-drafts: dict[str, str] = {}
+# draft_id -> qoralama (operativ xotirada; bot qayta ishga tushsa, eski tugmalar ishlamaydi)
+drafts: dict[str, dict] = {}
+# user_id -> foydalanuvchi oxirgi yuborgan rasm (postga biriktirish uchun)
+last_photo: dict[int, str] = {}
+MAX_CAPTION_CHARS = 1024
 
 router = Router()
 
@@ -64,7 +68,25 @@ TOOLS = [
             ),
             "parameters": {
                 "type": "object",
-                "properties": {"text": {"type": "string", "description": "Postning to'liq matni"}},
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "Postning to'liq matni, Markdown formatida (**qalin**, *kursiv*, [havola](url), > iqtibos, ||spoiler||, emoji)",
+                    },
+                    "attach_photo": {
+                        "type": "boolean",
+                        "description": "Foydalanuvchi suhbatda yuborgan oxirgi rasmni postga biriktirish (u rasm bilan post so'rasa true)",
+                    },
+                    "buttons": {
+                        "type": "array",
+                        "description": "Post ostidagi havola tugmalari (ixtiyoriy), masalan [{text: 'Saytga o'tish', url: 'https://...'}]",
+                        "items": {
+                            "type": "object",
+                            "properties": {"text": {"type": "string"}, "url": {"type": "string"}},
+                            "required": ["text", "url"],
+                        },
+                    },
+                },
                 "required": ["text"],
             },
         },
@@ -96,9 +118,14 @@ PROMPT = (
 )
 
 
-def keyboard(draft_id: str) -> InlineKeyboardMarkup:
+def url_buttons(buttons: list[dict]) -> list[list[InlineKeyboardButton]]:
+    return [[InlineKeyboardButton(text=b["text"], url=b["url"])] for b in buttons]
+
+
+def keyboard(draft_id: str, buttons: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[
+        inline_keyboard=url_buttons(buttons)
+        + [
             [
                 InlineKeyboardButton(text="✅ Kanalga chiqarish", callback_data=f"pub:{draft_id}"),
                 InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"cancel:{draft_id}"),
@@ -107,19 +134,36 @@ def keyboard(draft_id: str) -> InlineKeyboardMarkup:
     )
 
 
-async def draft_post(text: str) -> dict:
+def _clean_buttons(raw) -> list[dict]:
+    out = []
+    for b in raw or []:
+        if not isinstance(b, dict):
+            continue
+        text, url = str(b.get("text", "")).strip(), str(b.get("url", "")).strip()
+        if text and url.startswith(("https://", "http://", "tg://")):
+            out.append({"text": text[:64], "url": url})
+    return out[:6]
+
+
+async def draft_post(text: str, attach_photo: bool = False, buttons=None) -> dict:
     ctx = current.get()
     if ctx is None or ctx.user_id not in OWNER_IDS:
         return {"error": "Kanalni faqat egasi boshqara oladi."}
     text = text.strip()
     if not text:
         return {"error": "Post matni bo'sh."}
-    if len(text) > MAX_POST_CHARS:
-        return {"error": f"Post juda uzun ({len(text)} belgi), {MAX_POST_CHARS} dan oshmasin. Qisqartir."}
+    photo = last_photo.get(ctx.user_id) if attach_photo else None
+    if attach_photo and not photo:
+        return {"error": "Foydalanuvchi hali rasm yubormagan. Avval rasm yuborishini so'ra."}
+    limit = MAX_CAPTION_CHARS if photo else MAX_POST_CHARS
+    length = formatting.plain_len(formatting.md_to_html(text))
+    if length > limit:
+        return {"error": f"Post juda uzun ({length} belgi), {limit} dan oshmasin. Qisqartir."}
+    buttons = _clean_buttons(buttons)
     draft_id = uuid.uuid4().hex[:10]
-    drafts[draft_id] = text
-    await ctx.bot.send_message(ctx.chat_id, f"📝 Qoralama ({CHANNEL_ID} uchun):")
-    await ctx.bot.send_message(ctx.chat_id, text, reply_markup=keyboard(draft_id))
+    drafts[draft_id] = {"text": text, "photo": photo, "buttons": buttons}
+    await ctx.bot.send_message(ctx.chat_id, f"📝 Qoralama ({CHANNEL_ID} uchun). Kanalda xuddi shunday ko'rinadi:")
+    await formatting.send_rich(ctx.bot, ctx.chat_id, text, reply_markup=keyboard(draft_id, buttons), photo=photo)
     return {"status": "Qoralama foydalanuvchiga tugmalar bilan ko'rsatildi. Hali chiqarilmagan."}
 
 
@@ -164,7 +208,7 @@ async def run_tool(name: str, arguments: str) -> str:
     try:
         args = json.loads(arguments or "{}")
         if name == "draft_channel_post":
-            result = await draft_post(str(args["text"]))
+            result = await draft_post(str(args["text"]), bool(args.get("attach_photo")), args.get("buttons"))
         else:
             result = await stats(int(args.get("posts") or 20))
     except (json.JSONDecodeError, KeyError, ValueError) as e:
@@ -181,8 +225,8 @@ async def on_draft_button(query: CallbackQuery, bot: Bot) -> None:
         await query.answer("Ruxsat yo'q", show_alert=True)
         return
     action, draft_id = query.data.split(":", 1)
-    text = drafts.pop(draft_id, None)
-    if text is None:
+    draft = drafts.pop(draft_id, None)
+    if draft is None:
         await query.answer("Bu qoralama eskirgan. Qaytadan so'rang.", show_alert=True)
         await query.message.edit_reply_markup(reply_markup=None)
         return
@@ -194,9 +238,10 @@ async def on_draft_button(query: CallbackQuery, bot: Bot) -> None:
         return
 
     try:
-        sent = await bot.send_message(CHANNEL_ID, text)
+        markup = InlineKeyboardMarkup(inline_keyboard=url_buttons(draft["buttons"])) if draft["buttons"] else None
+        sent = await formatting.send_rich(bot, CHANNEL_ID, draft["text"], reply_markup=markup, photo=draft["photo"])
     except Exception as e:  # noqa: BLE001
-        drafts[draft_id] = text  # qayta urinish mumkin bo'lsin
+        drafts[draft_id] = draft  # qayta urinish mumkin bo'lsin
         log.exception("Kanalga yuborib bo'lmadi")
         await query.answer("Xato", show_alert=True)
         await query.message.reply(f"Kanalga chiqarib bo'lmadi: {e}\nBot kanalda admin ekanini tekshiring.")

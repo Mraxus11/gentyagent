@@ -21,12 +21,18 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_user_id_id ON messages (user_id, id DESC);
 CREATE INDEX IF NOT EXISTS messages_created_at ON messages (created_at);
+CREATE TABLE IF NOT EXISTS custom_emoji (
+    alt        TEXT PRIMARY KEY,
+    emoji_id   TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
 class MemoryStorage:
     def __init__(self, limit: int):
         self._data: dict[int, deque] = defaultdict(lambda: deque(maxlen=limit))
+        self._emoji: dict[str, str] = {}
 
     async def start(self) -> None:
         log.warning("DATABASE_URL yo'q — tarix faqat xotirada (qayta ishga tushsa o'chadi)")
@@ -42,6 +48,12 @@ class MemoryStorage:
 
     async def clear(self, user_id: int) -> None:
         self._data.pop(user_id, None)
+
+    async def emoji_all(self) -> dict[str, str]:
+        return dict(self._emoji)
+
+    async def emoji_set(self, alt: str, emoji_id: str) -> None:
+        self._emoji[alt] = emoji_id
 
 
 class PostgresStorage:
@@ -93,6 +105,17 @@ class PostgresStorage:
 
     async def clear(self, user_id: int) -> None:
         await self.pool.execute("DELETE FROM messages WHERE user_id = $1", user_id)
+
+    async def emoji_all(self) -> dict[str, str]:
+        rows = await self.pool.fetch("SELECT alt, emoji_id FROM custom_emoji")
+        return {r["alt"]: r["emoji_id"] for r in rows}
+
+    async def emoji_set(self, alt: str, emoji_id: str) -> None:
+        await self.pool.execute(
+            "INSERT INTO custom_emoji (alt, emoji_id) VALUES ($1, $2) "
+            "ON CONFLICT (alt) DO UPDATE SET emoji_id = EXCLUDED.emoji_id",
+            alt, emoji_id,
+        )
 
     async def cleanup_old(self) -> int:
         result = await self.pool.execute(

@@ -52,6 +52,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `TRUSTED_DOMAINS` | (yuqoridagi ro'yxat) | Qidiriladigan ishonchli saytlar |
 | `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
 | `CHANNEL_ID` | — | O'z kanalingiz (`@username` yoki `-100...`) |
+| `RICH_MESSAGES` | true | Telegram rich message formatini ishlatish |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
 | `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
@@ -65,6 +66,17 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - Rasm DeepSeek'ning `deepseek-flash` modeli orqali tahlil qilinadi, alohida kalit kerak emas. Narxi oddiy so'rovdan biroz qimmat: bitta rasm ko'pi bilan ~1024 token deb hisoblanadi.
 - Rasmning o'zi bazaga saqlanmaydi, faqat "[rasm yubordi]" belgisi va bot javobi saqlanadi. Shuning uchun keyingi savollarda bot rasm haqidagi o'z javobiga tayanadi.
 
+## Rich messages va premium emojilar
+
+- Bot javoblari Telegram'ning yangi **rich message** formatida keladi (Bot API 10.1+): sarlavhalar, **qalin**/*kursiv*, ro'yxatlar, jadvallar, iqtiboslar, kod bloklari, spoilerlar, havolalar.
+- Rich message ishlamasa (masalan, eski Telegram ilova yoki cheklov), bot avtomatik oddiy HTML formatlashga o'tadi, u ham bo'lmasa oddiy matn yuboradi. O'chirish: `RICH_MESSAGES=false`.
+- Forward qilingan xabarlarni manbasi bilan, formatlangan xabarlarni esa yashirin havolalari bilan tushunadi.
+
+**Premium emojilar:**
+- Telegram qoidasi: bot premium (custom) emojini faqat **bot egasida Telegram Premium** bo'lsa ishlata oladi, va faqat shaxsiy chat, guruh va superguruhlarda. Kanallarda ishlamasligi mumkin, unda oddiy emoji chiqadi.
+- Botga premium emojilaringizni yuboring (masalan, 🔥🚀✅ ni premium paketdan). Bot ularni eslab qoladi va keyin javoblarda o'sha oddiy emoji o'rniga premium versiyasini qo'yadi.
+- `/emojilar` — saqlangan premium emojilar ro'yxati. Emojilar bazada saqlanadi.
+
 ## O'z kanalingizni boshqarish
 
 **Sozlash (bir marta):**
@@ -75,6 +87,9 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 **Ishlatish:**
 - "Kanalga AI agentlar haqida qisqa post yoz" → bot qoralamani **✅ Kanalga chiqarish / ❌ Bekor qilish** tugmalari bilan ko'rsatadi. Tugmani bosmaguningizcha hech narsa chiqmaydi.
 - "Qisqaroq qil" yoki "emoji qo'sh" desangiz, yangi qoralama tayyorlaydi.
+- Postlar formatlangan bo'ladi (qalin, kursiv, havola, iqtibos, spoiler, emoji).
+- **Rasmli post:** avval rasmni yuboring, keyin "shu rasm bilan kanalga post qil" deng (izoh 1024 belgigacha).
+- **Havola tugmalari:** "ostiga 'Saytga o'tish' tugmasi qo'y, havola https://..." desangiz, post ostida tugma bo'ladi.
 - "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
 
 **Cheklovlar:** Telegram botlarga to'liq statistikani (o'sish grafigi, obunachi manbalari) bermaydi. Postlar ko'rishlari faqat ochiq (username'li) kanalda olinadi. Qoralamalar operativ xotirada turadi, bot qayta ishga tushsa, eski tugmalar ishlamaydi.
