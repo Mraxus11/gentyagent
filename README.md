@@ -51,6 +51,7 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `HISTORY_LIMIT` | 20 | Eslab qolinadigan xabarlar soni |
 | `TRUSTED_DOMAINS` | (yuqoridagi ro'yxat) | Qidiriladigan ishonchli saytlar |
 | `VISION_MODEL` | deepseek-flash | Rasmlarni tahlil qiluvchi model |
+| `CHANNEL_ID` | — | O'z kanalingiz (`@username` yoki `-100...`) |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
 | `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
@@ -63,6 +64,20 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - Rasm ostiga savol yozsangiz (masalan "bu qaysi o'simlik?"), shu savolga javob beradi. Yozmasangiz, rasmda nima borligini tushuntiradi.
 - Rasm DeepSeek'ning `deepseek-flash` modeli orqali tahlil qilinadi, alohida kalit kerak emas. Narxi oddiy so'rovdan biroz qimmat: bitta rasm ko'pi bilan ~1024 token deb hisoblanadi.
 - Rasmning o'zi bazaga saqlanmaydi, faqat "[rasm yubordi]" belgisi va bot javobi saqlanadi. Shuning uchun keyingi savollarda bot rasm haqidagi o'z javobiga tayanadi.
+
+## O'z kanalingizni boshqarish
+
+**Sozlash (bir marta):**
+1. Kanalingiz → Administratorlar → Admin qo'shish → botingizni tanlang. "Xabarlarni joylash" (Post Messages) huquqini yoqing.
+2. Railway Variables: `CHANNEL_ID=@kanalingiz_username` (yopiq kanal bo'lsa, `-100...` bilan boshlanuvchi raqamli ID).
+3. `ALLOWED_USER_IDS` da o'z ID ingiz bo'lishi shart. Kanalni faqat shu odamlar boshqara oladi; bo'sh bo'lsa, bu imkoniyat o'chiq turadi.
+
+**Ishlatish:**
+- "Kanalga AI agentlar haqida qisqa post yoz" → bot qoralamani **✅ Kanalga chiqarish / ❌ Bekor qilish** tugmalari bilan ko'rsatadi. Tugmani bosmaguningizcha hech narsa chiqmaydi.
+- "Qisqaroq qil" yoki "emoji qo'sh" desangiz, yangi qoralama tayyorlaydi.
+- "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
+
+**Cheklovlar:** Telegram botlarga to'liq statistikani (o'sish grafigi, obunachi manbalari) bermaydi. Postlar ko'rishlari faqat ochiq (username'li) kanalda olinadi. Qoralamalar operativ xotirada turadi, bot qayta ishga tushsa, eski tugmalar ishlamaydi.
 
 ## Telegram kanallarini o'qish
 
