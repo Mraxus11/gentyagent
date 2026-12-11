@@ -125,3 +125,9 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 - `DATABASE_URL` bo'lmasa, tarix faqat operativ xotirada turadi (qayta ishga tushsa tozalanadi).
 
 Bazani qo'lda boshqarish shart emas: jadval, tozalash va hajm cheklovi kod ichida avtomatik.
+
+## Litsenziya
+
+Loyiha [MIT litsenziyasi](LICENSE) ostida tarqatiladi: kodni bepul ishlatish, o'zgartirish va tarqatish mumkin, faqat mualliflik va litsenziya matni saqlanishi kerak.
+
+Uchinchi tomon kutubxonalari o'z litsenziyalari ostida qoladi (masalan, [TelegramScraper](https://github.com/specialteam/TelegramScraper) — MIT).
