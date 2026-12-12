@@ -1,0 +1,249 @@
+"""Test (viktorina) yaratish: AI savollarni tuzadi, bot ularni Telegram quiz-so'rovnoma sifatida
+birma-bir yuboradi, javoblarni sanaydi va oxirida natijani ko'rsatadi.
+
+Natijadan keyin: "🔁 Qayta ishlash" va (kanal ulangan bo'lsa, egasi uchun) "📤 Kanalga joylash".
+Holat xotirada saqlanadi.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import uuid
+from dataclasses import dataclass, field
+
+from aiogram import Bot, F, Router
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, InputPollOption, PollAnswer
+
+import channel
+import formatting
+
+log = logging.getLogger("genty.quiz")
+router = Router()
+
+MAX_QUESTIONS = 20
+
+
+@dataclass
+class Quiz:
+    id: str
+    title: str
+    questions: list[dict]
+    chat_id: int
+    open_period: int | None = None
+    idx: int = 0
+    answers: dict[int, int] = field(default_factory=dict)  # savol raqami -> tanlangan variant
+
+
+quizzes: dict[str, Quiz] = {}
+active: dict[int, str] = {}  # user_id -> faol test id
+polls: dict[str, tuple[int, str, int]] = {}  # poll_id -> (user_id, quiz_id, savol raqami)
+
+
+def _clip(text: str, n: int) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def normalize(raw: list) -> list[dict]:
+    """AI bergan savollarni Telegram cheklovlariga moslaydi; yaroqsizlarini tashlab yuboradi."""
+    out = []
+    for q in raw[:MAX_QUESTIONS]:
+        try:
+            options = [_clip(o, 100) for o in q["options"] if str(o).strip()][:12]
+            correct = int(q["correct"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(options) < 2 or not 0 <= correct < len(options) or len(set(options)) != len(options):
+            continue
+        expl = _clip(q.get("explanation") or "", 200)
+        out.append({"question": _clip(q["question"], 300), "options": options, "correct": correct, "explanation": expl})
+    return out
+
+
+async def send_question(bot: Bot, user_id: int, qz: Quiz) -> None:
+    q = qz.questions[qz.idx]
+    msg = await bot.send_poll(
+        chat_id=qz.chat_id,
+        question=_clip(f"{qz.idx + 1}/{len(qz.questions)}. {q['question']}", 300),
+        options=[InputPollOption(text=o, text_parse_mode=None) for o in q["options"]],
+        type="quiz",
+        is_anonymous=False,
+        correct_option_ids=[q["correct"]],
+        explanation=q["explanation"] or None,
+        explanation_parse_mode=None,
+        question_parse_mode=None,
+        open_period=qz.open_period,
+    )
+    polls[msg.poll.id] = (user_id, qz.id, qz.idx)
+    if qz.open_period:  # vaqt tugasa ham keyingi savolga o'tamiz
+        asyncio.create_task(_timeout(bot, user_id, qz, qz.idx, msg.poll.id))
+
+
+async def _timeout(bot: Bot, user_id: int, qz: Quiz, idx: int, poll_id: str) -> None:
+    await asyncio.sleep(qz.open_period + 2)
+    if active.get(user_id) == qz.id and qz.idx == idx:
+        polls.pop(poll_id, None)
+        await _advance(bot, user_id, qz)
+
+
+async def _advance(bot: Bot, user_id: int, qz: Quiz) -> None:
+    qz.idx += 1
+    if qz.idx < len(qz.questions):
+        await send_question(bot, user_id, qz)
+    else:
+        await finish(bot, user_id, qz)
+
+
+async def start(bot: Bot, chat_id: int, user_id: int, title: str, questions: list[dict],
+                open_period: int | None = None) -> Quiz:
+    qz = Quiz(uuid.uuid4().hex[:10], _clip(title or "Test", 80), questions, chat_id, open_period)
+    quizzes[qz.id] = qz
+    active[user_id] = qz.id
+    timer = f" Har savolga {open_period} soniya." if open_period else ""
+    await bot.send_message(chat_id, f"📝 {qz.title}\n{len(questions)} ta savol.{timer} Omad! 🍀")
+    await send_question(bot, user_id, qz)
+    return qz
+
+
+def result_markdown(qz: Quiz) -> str:
+    total = len(qz.questions)
+    score = sum(1 for i, a in qz.answers.items() if a == qz.questions[i]["correct"])
+    pct = round(100 * score / total) if total else 0
+    medal = "🏆" if pct >= 90 else "🎉" if pct >= 70 else "👍" if pct >= 50 else "📚"
+    lines = [f"## {medal} Natija: {score}/{total} ({pct}%)", "", f"**{qz.title}**", ""]
+    wrong = [i for i in range(total) if qz.answers.get(i) != qz.questions[i]["correct"]]
+    if wrong:
+        lines.append("**Xatolar ustida ishlash:**")
+        for i in wrong:
+            q = qz.questions[i]
+            given = qz.answers.get(i)
+            mine = q["options"][given] if given is not None else "javob berilmadi"
+            lines.append(f"{i + 1}. {q['question']}\n   ❌ {mine}\n   ✅ **{q['options'][q['correct']]}**")
+    else:
+        lines.append("Hammasi to'g'ri, zo'r! 💪")
+    return "\n".join(lines)
+
+
+def result_keyboard(qz: Quiz, user_id: int) -> InlineKeyboardMarkup:
+    row = [InlineKeyboardButton(text="🔁 Qayta ishlash", callback_data=f"qz:again:{qz.id}")]
+    if channel.ENABLED and user_id in channel.OWNER_IDS:
+        row.append(InlineKeyboardButton(text="📤 Kanalga joylash", callback_data=f"qz:chan:{qz.id}"))
+    return InlineKeyboardMarkup(inline_keyboard=[row])
+
+
+async def finish(bot: Bot, user_id: int, qz: Quiz) -> None:
+    active.pop(user_id, None)
+    await formatting.send_rich(bot, qz.chat_id, result_markdown(qz), reply_markup=result_keyboard(qz, user_id))
+
+
+@router.poll_answer()
+async def on_answer(answer: PollAnswer, bot: Bot) -> None:
+    info = polls.pop(answer.poll_id, None)
+    if not info or not answer.user or answer.user.id != info[0]:
+        return
+    user_id, quiz_id, idx = info
+    qz = quizzes.get(quiz_id)
+    if qz is None or active.get(user_id) != quiz_id or idx != qz.idx:
+        return
+    if answer.option_ids:
+        qz.answers[idx] = answer.option_ids[0]
+    await _advance(bot, user_id, qz)
+
+
+@router.callback_query(F.data.startswith("qz:"))
+async def on_button(query: CallbackQuery, bot: Bot) -> None:
+    _, action, quiz_id = query.data.split(":", 2)
+    qz = quizzes.get(quiz_id)
+    user_id = query.from_user.id
+    if qz is None:
+        await query.answer("Bu test endi mavjud emas (bot qayta ishga tushgan).")
+        return
+    if action == "again":
+        await query.answer("Qaytadan!")
+        await start(bot, query.message.chat.id, user_id, qz.title, qz.questions, qz.open_period)
+    elif action == "chan":
+        if not (channel.ENABLED and user_id in channel.OWNER_IDS):
+            await query.answer("Ruxsat yo'q.")
+            return
+        await query.answer("Kanalga joylanmoqda…")
+        await bot.send_message(channel.CHANNEL_ID, f"📝 {qz.title}\nJavobingizni belgilang 👇")
+        for i, q in enumerate(qz.questions, 1):
+            await bot.send_poll(
+                chat_id=channel.CHANNEL_ID,
+                question=_clip(f"{i}. {q['question']}", 300),
+                options=[InputPollOption(text=o, text_parse_mode=None) for o in q["options"]],
+                type="quiz",
+                is_anonymous=True,  # kanallarda faqat anonim so'rovnoma
+                correct_option_ids=[q["correct"]],
+                explanation=q["explanation"] or None,
+                explanation_parse_mode=None,
+                question_parse_mode=None,
+            )
+        await query.message.answer(f"✅ {len(qz.questions)} ta savol {channel.CHANNEL_ID} kanaliga joylandi.")
+
+
+# --- AI vositasi ---
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "create_quiz",
+            "description": (
+                "Test (viktorina) yaratadi va foydalanuvchiga Telegram quiz-so'rovnomalari sifatida birma-bir "
+                "yuboradi; oxirida natija chiqadi. Foydalanuvchi test, viktorina, savol-javob, bilimini sinash "
+                "so'rasa chaqir. Savollarni o'zing tuz: aniq, bitta to'g'ri javobli, foydalanuvchi tilida. "
+                "Agar foydalanuvchi soni aytmasa 5 ta savol. Variantlar 3-4 ta, har biri 100 belgidan qisqa."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Test nomi, masalan: 'Fizika: Nyuton qonunlari'"},
+                    "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": {"type": "string"},
+                                "options": {"type": "array", "items": {"type": "string"}},
+                                "correct": {"type": "integer", "description": "To'g'ri variant indeksi (0 dan)"},
+                                "explanation": {"type": "string", "description": "Qisqa izoh, 200 belgigacha"},
+                            },
+                            "required": ["question", "options", "correct"],
+                        },
+                    },
+                    "seconds_per_question": {
+                        "type": "integer",
+                        "description": "Ixtiyoriy: har savolga vaqt (soniya), faqat foydalanuvchi so'rasa",
+                    },
+                },
+                "required": ["title", "questions"],
+            },
+        },
+    }
+]
+
+
+async def run_tool(arguments: str) -> str:
+    ctx = channel.current.get()
+    if ctx is None:
+        return json.dumps({"error": "Kontekst yo'q"})
+    try:
+        args = json.loads(arguments or "{}")
+    except json.JSONDecodeError as e:
+        return json.dumps({"error": f"Noto'g'ri JSON: {e}"})
+    questions = normalize(args.get("questions") or [])
+    if not questions:
+        return json.dumps({"error": "Yaroqli savol yo'q: har savolda 2+ har xil variant va to'g'ri 'correct' indeks bo'lsin."},
+                          ensure_ascii=False)
+    sec = args.get("seconds_per_question")
+    open_period = max(5, min(int(sec), 600)) if isinstance(sec, (int, float)) and sec else None
+    await start(ctx.bot, ctx.chat_id, ctx.user_id, args.get("title") or "Test", questions, open_period)
+    return json.dumps({
+        "started": True,
+        "questions": len(questions),
+        "note": "Test boshlandi, birinchi savol yuborildi. Javobda savollar va javoblarni TAKRORLAMA; "
+                "faqat bir gap bilan omad tila.",
+    }, ensure_ascii=False)

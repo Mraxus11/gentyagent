@@ -21,6 +21,7 @@ import chess_game
 import dsml
 import formatting
 import premium_emoji
+import quiz
 import stats
 import tgchannels
 import websearch
@@ -69,6 +70,7 @@ ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=
 dp = Dispatcher()
 dp.include_router(channel.router)
 dp.include_router(chess_game.router)
+dp.include_router(quiz.router)
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
 user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -132,6 +134,8 @@ def build_system_prompt() -> str:
 
 
 async def run_tool(name: str, arguments: str) -> str:
+    if name == "create_quiz":
+        return await quiz.run_tool(arguments)
     if name == "start_chess_game":
         return await chess_game.run_tool(arguments)
     if name in ("draft_channel_post", "channel_stats") and channel.ENABLED:
@@ -211,6 +215,7 @@ async def ask_ai(history: list[dict], model: str = AI_MODEL, drafter=None) -> st
         + (tgchannels.FIND_TOOLS if tgchannels.ENABLED and websearch.ENABLED else [])
         + (channel.TOOLS if channel.ENABLED else [])
         + chess_game.TOOLS
+        + quiz.TOOLS
     )
 
     for step in range(MAX_TOOL_STEPS + 1):
@@ -293,6 +298,7 @@ async def cmd_help(message: Message) -> None:
         "Rasm yuborsangiz, unda nima borligini tushuntiraman. Rasm ostiga savol ham yozishingiz mumkin.\n"
         "Ochiq Telegram kanalini o'qib, xulosa qilib beraman (masalan: \"@kunuzofficial da bugun nima yangilik?\").\n"
         "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n"
+        "Test: /test mavzu (masalan: /test fizika, 10 ta savol) yoki \"... bo'yicha test tuz\" deb yozing.\n"
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
@@ -307,6 +313,20 @@ async def cmd_emoji(message: Message) -> None:
         ("Saqlangan premium emojilar: " + " ".join(have)) if have else
         "Hali premium emoji yo'q. Menga premium emojilaringizni yuboring, eslab qolaman."
     )
+
+
+@dp.message(Command("test", "quiz", "viktorina"))
+async def cmd_test(message: Message, bot: Bot) -> None:
+    """/test mavzu — AI shu mavzuda test tuzadi va quiz-so'rovnomalar bilan yuboradi."""
+    if not is_allowed(message):
+        await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
+        return
+    topic = (message.text or "").split(maxsplit=1)[1:]
+    if not topic:
+        await message.answer("Mavzuni yozing, masalan: /test fizika yoki /test ingliz tili, 10 ta savol, qiyin")
+        return
+    text = f"Quyidagi mavzu bo'yicha test tuz va create_quiz bilan boshla: {topic[0]}"
+    await handle_turn(message, bot, text, text)
 
 
 @dp.message(Command("chess", "shaxmat"))
@@ -492,7 +512,7 @@ async def main() -> None:
     )
 
     try:
-        await dp.start_polling(bot)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         await storage.close()
 

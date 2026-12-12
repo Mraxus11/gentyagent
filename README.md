@@ -127,6 +127,14 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 
 Bazani qo'lda boshqarish shart emas: jadval, tozalash va hajm cheklovi kod ichida avtomatik.
 
+## 📝 Testlar
+
+`/test mavzu` (masalan: `/test fizika, 10 ta savol, qiyin`) yoki oddiy "ingliz tili bo'yicha test tuz" deb yozing. Genty savollarni o'zi tuzadi va Telegram quiz-so'rovnomalari sifatida birma-bir yuboradi. Javob berishingiz bilan keyingi savol keladi, oxirida natija (ball, foiz, xatolar va to'g'ri javoblar) chiqadi.
+
+- "Har savolga 30 soniya" desangiz, taymerli test bo'ladi.
+- Natija ostida: **🔁 Qayta ishlash** va (kanal ulangan bo'lsa, egasi uchun) **📤 Kanalga joylash** — test kanalga anonim quiz-so'rovnomalar sifatida chiqadi.
+- Test holati xotirada saqlanadi: bot qayta ishga tushsa, tugallanmagan test yo'qoladi.
+
 ## ♟ Shaxmat
 
 `/chess` (yoki "shaxmat o'ynaymiz" deb yozing) — chatga tugmali shaxmat taxtasi keladi. Donani bosing (ko'k bo'ladi), keyin boradigan katakni bosing: yashil "•" — bo'sh katak, qizil — urish. Genty javob yurishini o'zi qiladi. `/chess qora` — qoralar bilan o'ynash.
