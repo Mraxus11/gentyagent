@@ -191,3 +191,11 @@ Sozlamalar: `DOWNLOADER=false` (o'chirish), `DL_MAX_MB=49`, `DL_MAX_MINUTES=30`,
 Loyiha [MIT litsenziyasi](LICENSE) ostida tarqatiladi: kodni bepul ishlatish, o'zgartirish va tarqatish mumkin, faqat mualliflik va litsenziya matni saqlanishi kerak.
 
 Uchinchi tomon kutubxonalari o'z litsenziyalari ostida qoladi (masalan, [TelegramScraper](https://github.com/specialteam/TelegramScraper) — MIT).
+
+## Inline va guest rejim
+
+- **Inline:** istalgan chatda `@gentyagent savol` yozing va chiqqan natijani bosing. Chatga "⏳" xabari tushadi, bot javobni yozib, shu xabarni yangilaydi. Instagram/Pinterest havolasi yozilsa, fayl yuklab qo'yiladi (bitta media).
+- **Guest:** bot a'zo bo'lmagan guruh yoki shaxsiy chatda xabar ichida `@gentyagent savol` deb yozing (Bot API 10.5). Biror xabarga javob tarzida chaqirsangiz, o'sha xabar ham hisobga olinadi; havolali xabarga javoban chaqirilsa, faylni yuklab beradi.
+- Ikkalasi ham ishga tushganda `setMySettings` orqali avtomatik yoqiladi (BotFather'da qo'lda yoqish shart emas). Inline/guest javoblar suhbat tarixiga yozilmaydi; test, shaxmat va kanal vositalari bu rejimlarda o'chiq.
+
+Sozlamalar: `INLINE_MODE=true`, `GUEST_MODE=true`, `INLINE_ACCESS=allowed` (faqat `ALLOWED_USER_IDS`; `all` — hamma), `INLINE_PLACEHOLDER`.
