@@ -184,7 +184,7 @@ AI'siz to'g'ridan-to'g'ri yuklab, video yoki rasm (albom) qilib qaytaradi. Havol
 Instagram yoki YouTube server IP'sini bloklasa, brauzerdan `cookies.txt` (Netscape format)
 eksport qilib, mazmunini (yoki base64) `DL_COOKIES` o'zgaruvchisiga qo'ying.
 
-Sozlamalar: `DOWNLOADER=false` (o'chirish), `DL_MAX_MB=49`, `DL_MAX_MINUTES=30`, `DL_PARALLEL=2`.
+Sozlamalar: `DOWNLOADER=false` (o'chirish), `DL_MAX_MB=49`, `DL_MAX_MINUTES=30`, `DL_PARALLEL=2`, `DL_TIMEOUT=300`, `DL_PHOTO_AS_FILE=true` (rasmlar siqilmasdan fayl bo'lib keladi).
 
 ## Litsenziya
 
