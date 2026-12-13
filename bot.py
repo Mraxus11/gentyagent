@@ -16,6 +16,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 from dotenv import load_dotenv
 
+import admin
 import channel
 import chess_game
 import dsml
@@ -71,6 +72,7 @@ dp = Dispatcher()
 dp.include_router(channel.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
+dp.message.outer_middleware(admin.TrackMiddleware())
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
 user_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -106,6 +108,8 @@ def trimmed_history(history: list[dict]) -> list[dict]:
 
 def build_system_prompt() -> str:
     prompt = SYSTEM_PROMPT + f"\nBugungi sana: {date.today().isoformat()}."
+    if admin.settings.get("extra_prompt"):  # admin paneldan qo'shilgan ko'rsatma
+        prompt += "\n\n" + admin.settings["extra_prompt"]
     if websearch.ENABLED:
         prompt += (
             "\n\nSenda internetda qidirish vositasi bor (web_search, open_page). U faqat ishonchli "
@@ -207,7 +211,8 @@ async def _complete(drafter, **kwargs) -> tuple[str, list[dict], str | None, str
     return content, calls, finish, reasoning
 
 
-async def ask_ai(history: list[dict], model: str = AI_MODEL, drafter=None) -> str:
+async def ask_ai(history: list[dict], model: str | None = None, drafter=None) -> str:
+    model = model or admin.settings.get("ai_model") or AI_MODEL
     messages = [{"role": "system", "content": build_system_prompt()}, *trimmed_history(history)]
     tools = (
         (websearch.TOOLS if websearch.ENABLED else [])
@@ -360,7 +365,7 @@ async def cmd_reset(message: Message) -> None:
 
 
 async def handle_turn(
-    message: Message, bot: Bot, api_content, stored_text: str, model: str = AI_MODEL
+    message: Message, bot: Bot, api_content, stored_text: str, model: str | None = None
 ) -> None:
     """Bitta savol-javob: tarixni oladi, AI ga yuboradi, javobni saqlaydi va jo'natadi.
 
@@ -503,6 +508,11 @@ async def main() -> None:
     bot = Bot(TELEGRAM_BOT_TOKEN, default=DefaultBotProperties(parse_mode=None))
     await storage.start()
     await premium_emoji.load(storage)
+    admin.bot_info = lambda: {
+        "model": AI_MODEL, "websearch": websearch.ENABLED, "tgchannels": tgchannels.ENABLED,
+        "database": bool(DATABASE_URL), "allowed": len(ALLOWED_USER_IDS),
+    }
+    await admin.setup(storage, bot)
     log.info(
         "Bot ishga tushdi (model: %s, qidiruv: %s, kanallar: %s, o'z kanal: %s)",
         AI_MODEL,
