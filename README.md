@@ -199,3 +199,10 @@ Uchinchi tomon kutubxonalari o'z litsenziyalari ostida qoladi (masalan, [Telegra
 - Ikkalasi ham ishga tushganda `setMySettings` orqali avtomatik yoqiladi (BotFather'da qo'lda yoqish shart emas). Inline/guest javoblar suhbat tarixiga yozilmaydi; test, shaxmat va kanal vositalari bu rejimlarda o'chiq.
 
 Sozlamalar: `INLINE_MODE=true`, `GUEST_MODE=true`, `INLINE_ACCESS=allowed` (faqat `ALLOWED_USER_IDS`; `all` — hamma), `INLINE_PLACEHOLDER`.
+
+## Guruhlarda
+
+Botni guruhga qo'shing va `@gentyagent savol` deb yozing yoki uning xabariga javob qaytaring. Bot guruhdagi oxirgi xabarlarni eslab boradi, shuning uchun "@gentyagent shu suhbatni qisqacha yoz" kabi so'rovlarga kontekst bilan javob beradi. Boshqa xabarlarga jim turadi.
+
+- Privacy mode ishga tushganda avtomatik o'chiriladi (`GROUP_READ_ALL=true`). Bu bot guruhga **qayta qo'shilganda** kuchga kiradi.
+- Faqat `ALLOWED_USER_IDS` dagilar chaqira oladi. Guruh suhbati xotirada saqlanadi (bazaga yozilmaydi): `GROUP_CONTEXT=150` xabar, `GROUP_CONTEXT_CHARS=12000`.
