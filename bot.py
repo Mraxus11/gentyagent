@@ -20,6 +20,7 @@ import admin
 import channel
 import channel_archive
 import chess_game
+import downloader
 import dsml
 import formatting
 import premium_emoji
@@ -321,6 +322,7 @@ async def cmd_help(message: Message) -> None:
         "Ochiq Telegram kanalini o'qib, xulosa qilib beraman (masalan: \"@kunuzofficial da bugun nima yangilik?\").\n"
         "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n"
         "Test: /test mavzu (masalan: /test fizika, 10 ta savol) yoki \"... bo'yicha test tuz\" deb yozing.\n"
+        "YouTube, Instagram yoki Pinterest havolasini tashlang — video/rasmni yuklab beraman.\n"
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
@@ -442,6 +444,10 @@ async def on_text(message: Message, bot: Bot) -> None:
             f"✅ {learned} ta premium emoji saqlandi. Endi javoblarda shularni ishlataman.\n"
             f"Hammasi: {' '.join(premium_emoji.available())}"
         )
+        return
+    # Faqat YouTube/Instagram/Pinterest havolasi bo'lsa, AI'siz yuklab beramiz
+    if downloader.wants_download(message):
+        await downloader.handle(message, bot)
         return
     text = incoming_text(message)
     await handle_turn(message, bot, text, text)
