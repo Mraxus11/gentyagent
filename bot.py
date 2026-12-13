@@ -23,6 +23,7 @@ import chess_game
 import downloader
 import dsml
 import formatting
+import groups
 import inline_mode
 import premium_emoji
 import quiz
@@ -79,6 +80,7 @@ dp.include_router(channel_archive.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
 dp.include_router(inline_mode.router)
+dp.message.outer_middleware(groups.RecordMiddleware())
 dp.message.outer_middleware(admin.TrackMiddleware())
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
@@ -235,14 +237,16 @@ async def _complete(drafter, **kwargs) -> tuple[str, list[dict], str | None, str
 
 
 INLINE_PROMPT = (
-    "\n\nHozir sen inline/guest rejimidasan: javobing boshqa chatga bitta xabar bo'lib joylanadi. "
-    "Juda qisqa va aniq yoz (odatda 1-5 qator). Fayl, test, shaxmat yoki kanal posti yubora olmaysan."
+    "\n\nHozir sen inline/guest rejimidasan: javobing boshqa chatga bitta xabar bo'lib joylanadi "
+    "(4000 belgigacha). Oddiy suhbatdagidek yoz. Fayl, test, shaxmat yoki kanal posti yubora olmaysan."
 )
 
 
-async def ask_ai(history: list[dict], model: str | None = None, drafter=None, inline: bool = False) -> str:
+async def ask_ai(
+    history: list[dict], model: str | None = None, drafter=None, inline: bool = False, extra_system: str = ""
+) -> str:
     model = model or admin.settings.get("ai_model") or AI_MODEL
-    system = build_system_prompt() + (INLINE_PROMPT if inline else "")
+    system = build_system_prompt() + (INLINE_PROMPT if inline else "") + extra_system
     messages = [{"role": "system", "content": system}, *trimmed_history(history)]
     tools = (
         (websearch.TOOLS if websearch.ENABLED else [])
@@ -409,6 +413,8 @@ async def handle_turn(
     stored_text — bazaga yoziladigan matn (rasmning o'zi saqlanmaydi).
     """
     user_id = message.from_user.id
+    if groups.is_group(message):
+        return await group_turn(message, bot, api_content, model)
     channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=user_id))
     async with user_locks[user_id]:  # bir foydalanuvchining xabarlari navbat bilan
         history = await storage.get(user_id)
@@ -449,8 +455,49 @@ async def handle_turn(
     await formatting.send_rich(bot, message.chat.id, answer, reply_to=reply_to)
 
 
+GROUP_PROMPT = (
+    "\n\nHozir sen Telegram guruhidasan: kimdir seni @{username} deb chaqirdi. Quyida guruhdagi oxirgi "
+    "xabarlar berilgan (eng yangisi pastda). Xulosa, tahlil yoki \"nima gaplashildi\" so'ralsa, shularga tayan; "
+    "boshqa savolda ularni faqat kontekst sifatida ishlat."
+)
+
+
+async def group_turn(message: Message, bot: Bot, api_content, model: str | None = None) -> None:
+    """Guruhda chaqirilganda: tarix saqlanmaydi, o'rniga guruhning oxirgi xabarlari beriladi."""
+    channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=message.from_user.id))
+    ctx = groups.context(message.chat.id)
+    prefix = f"[Guruh: {message.chat.title or ''}]\n"
+    if ctx:
+        prefix += f"[Guruhdagi oxirgi xabarlar:\n{ctx}\n]\n"
+    prefix += f"[{message.from_user.full_name} so'rayapti]\n"
+    if isinstance(api_content, list):
+        api_content = [dict(api_content[0], text=prefix + api_content[0]["text"]), *api_content[1:]]
+    else:
+        api_content = prefix + (api_content or "Salom")
+    stop = asyncio.Event()
+    typing = asyncio.create_task(keep_typing(bot, message.chat.id, stop))
+    try:
+        answer = await ask_ai([{"role": "user", "content": api_content}], model=model,
+                              extra_system=GROUP_PROMPT.format(username=groups.username))
+    except openai.OpenAIError:
+        log.exception("Guruhda AI xatosi")
+        answer = "Kechirasiz, hozir javob bera olmadim. Keyinroq urinib ko'ring."
+    finally:
+        stop.set()
+        await typing
+    await formatting.send_rich(bot, message.chat.id, answer, reply_to=message.message_id)
+    groups.remember(message.chat.id, BOT_NAME, answer)
+
+
+def skip_in_group(message: Message) -> bool:
+    """Guruhda bot chaqirilmagan bo'lsa yoki chaqirgan odamga ruxsat bo'lmasa — jim turamiz."""
+    return groups.is_group(message) and (not groups.addressed(message) or not is_allowed(message))
+
+
 @dp.message(F.text)
 async def on_text(message: Message, bot: Bot) -> None:
+    if skip_in_group(message):
+        return
     if not is_allowed(message):
         await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
         return
@@ -467,6 +514,8 @@ async def on_text(message: Message, bot: Bot) -> None:
         await downloader.handle(message, bot)
         return
     text = incoming_text(message)
+    if groups.is_group(message):
+        text = groups.strip_mention(text)
     await handle_turn(message, bot, text, text)
 
 
@@ -511,6 +560,8 @@ def is_image_document(message: Message) -> bool:
 
 @dp.message(F.photo | F.func(is_image_document))
 async def on_image(message: Message, bot: Bot) -> None:
+    if skip_in_group(message):
+        return
     if not is_allowed(message):
         await message.answer(f"Bu shaxsiy bot. Sizning ID: {message.from_user.id}")
         return
@@ -525,7 +576,7 @@ async def on_image(message: Message, bot: Bot) -> None:
         channel.last_photo[message.from_user.id] = message.photo[-1].file_id
     data = await bot.download(file)
     b64 = base64.b64encode(data.read()).decode()
-    caption = (message.caption or "").strip()
+    caption = groups.strip_mention(message.caption or "")
     question = caption or "Bu rasmda nima bor? Batafsil tushuntirib ber."
 
     api_content = [
@@ -539,7 +590,7 @@ async def on_image(message: Message, bot: Bot) -> None:
 
 @dp.message()
 async def on_other(message: Message) -> None:
-    if not is_allowed(message):
+    if skip_in_group(message) or not is_allowed(message):
         return
     await message.answer("Hozircha matn va rasmlarni tushunaman.")
 
@@ -554,6 +605,7 @@ async def main() -> None:
     }
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
+    await groups.setup(bot)
     await inline_mode.setup(
         bot,
         ask=lambda text: ask_ai([{"role": "user", "content": text}], inline=True),

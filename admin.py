@@ -84,6 +84,8 @@ class TrackMiddleware(BaseMiddleware):
             if is_blocked:
                 return None
             if settings.get("maintenance") and user.id not in channel.OWNER_IDS:
+                if getattr(event.chat, "type", "private") != "private":
+                    return None  # guruhda har xabarga javob yozib, spam qilmaymiz
                 await event.answer(settings.get("maintenance_text") or "🛠 Bot vaqtincha texnik ishlarda. Birozdan keyin yozing.")
                 return None
         return await handler(event, data)
