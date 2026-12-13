@@ -142,6 +142,8 @@ def build_system_prompt() -> str:
             "(oldest_first). Shu kanal postiga havola (t.me/.../78) berilsa, read_my_channel(post_id=78) bilan "
             "och, open_page emas. Javobdagi total_posts — kanaldagi jami postlar soni."
         )
+    if downloader.ENABLED:
+        prompt += downloader.PROMPT
     if premium_emoji.available():
         prompt += (
             "\n\nEgasining premium emojilari bor, ular avtomatik premium ko'rinishda chiqadi. "
@@ -153,6 +155,8 @@ def build_system_prompt() -> str:
 async def run_tool(name: str, arguments: str) -> str:
     if name == "create_quiz":
         return await quiz.run_tool(arguments)
+    if name == "download_media" and downloader.ENABLED:
+        return await downloader.run_tool(arguments)
     if name == "start_chess_game":
         return await chess_game.run_tool(arguments)
     if name in ("draft_channel_post", "channel_stats") and channel.ENABLED:
@@ -237,6 +241,7 @@ async def ask_ai(history: list[dict], model: str | None = None, drafter=None) ->
         + (tgchannels.FIND_TOOLS if tgchannels.ENABLED and websearch.ENABLED else [])
         + (channel.TOOLS if channel.ENABLED else [])
         + (channel_archive.TOOLS if channel.CHANNEL_ID else [])
+        + (downloader.TOOLS if downloader.ENABLED else [])
         + chess_game.TOOLS
         + quiz.TOOLS
     )

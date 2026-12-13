@@ -36,11 +36,11 @@ VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".flv", ".3gp", ".
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif", ".bmp"}
 
 URL_RE = re.compile(
-    r"https?://(?:[\w-]+\.)*(?:"
+    r"(?:https?://)?(?:[\w-]+\.)*(?:"
     r"youtube\.com/(?:watch\?|shorts/|live/|embed/)|youtu\.be/|"
-    r"instagram\.com/(?:[\w.]+/)?(?:p|reel|reels|tv)/|"
+    r"(?:instagram\.com|instagr\.am)/(?:[\w.]+/)?(?:p|reel|reels|tv)/|"
     r"pinterest\.[a-z.]+/pin/|pin\.it/"
-    r")[^\s<>\"']+",
+    r")[^\s<>\"'«»]+",
     re.I,
 )
 KEYWORDS = re.compile(r"\b(yukla|yuklab|download|скача|скачай|сохрани)", re.I)
@@ -62,19 +62,35 @@ class Media:
 
 
 def find_urls(text: str) -> list[str]:
-    return [m.group(0).rstrip(").,!?") for m in URL_RE.finditer(text or "")]
+    urls = []
+    for m in URL_RE.finditer(text or ""):
+        url = m.group(0).rstrip(").,!?")
+        urls.append(url if re.match(r"https?://", url, re.I) else "https://" + url)
+    return urls
+
+
+def message_text(message: Message) -> str:
+    """Matn + yashirin havolalar (text_link) — ulashilgan xabarlarda havola matn ostida bo'lishi mumkin."""
+    text = message.text or message.caption or ""
+    hidden = [e.url for e in (message.entities or message.caption_entities or []) if getattr(e, "url", None)]
+    return " ".join([text, *hidden]) if hidden else text
 
 
 def wants_download(message: Message) -> bool:
-    """Xabar faqat qo'llab-quvvatlanadigan havola(lar)dan iborat bo'lsa yoki 'yuklab ber' desa."""
+    """Xabarda qo'llab-quvvatlanadigan havola bo'lsa va u savol emas bo'lsa."""
     if not ENABLED:
         return False
-    text = message.text or ""
+    text = message_text(message)
     urls = find_urls(text)
     if not urls:
         return False
     rest = URL_RE.sub("", text)
-    return not re.sub(r"[\W_]+", "", rest) or bool(KEYWORDS.search(rest))
+    if KEYWORDS.search(rest):
+        return True
+    # Faqat havola, yoki "Pinterest'dagi shu pinni ko'ring:" kabi qisqa ulashish matni bilan.
+    # Savol bo'lsa ("bu videoda nima deyilgan?") AI javob beradi.
+    words = re.findall(r"\w+", rest)
+    return "?" not in rest and len(words) <= 12
 
 
 # ---------- yordamchi vositalar ----------
@@ -302,7 +318,26 @@ def friendly(err: str, url: str) -> str:
     return f"{site}dan yuklab bo'lmadi."
 
 
+async def resolve(url: str) -> str:
+    """pin.it kabi qisqa havolalarni asl manzilga ochadi."""
+    if not re.search(r"//(?:[\w-]+\.)?(?:pin\.it|instagr\.am)/", url, re.I):
+        return url
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=20,
+                                     headers={"User-Agent": "Mozilla/5.0"}) as client:
+            r = await client.get(url)
+            final = str(r.url)
+    except Exception as e:  # noqa: BLE001
+        log.info("Qisqa havolani ochib bo'lmadi %s: %s", url, e)
+        return url
+    m = re.search(r"(https://[^/]*pinterest\.[a-z.]+/pin/[\w-]+)", final)
+    return m.group(1) + "/" if m else final
+
+
 async def fetch(url: str, workdir: Path) -> list[Media]:
+    url = await resolve(url)
     cookies = cookies_file(workdir)
     is_yt = "youtu" in url
     is_reel = bool(re.search(r"instagram\.com/(?:[\w.]+/)?(?:reels?|tv)/", url))
@@ -367,7 +402,7 @@ async def send(bot: Bot, chat_id: int, media: list[Media], reply_to: int | None)
 
 
 async def handle(message: Message, bot: Bot) -> None:
-    urls = list(dict.fromkeys(find_urls(message.text or "")))[:3]
+    urls = list(dict.fromkeys(find_urls(message_text(message))))[:3]
     status = await message.answer("⏳ Yuklanmoqda…")
     try:
         async with _sem:
@@ -390,3 +425,68 @@ async def handle(message: Message, bot: Bot) -> None:
         except Exception:  # noqa: BLE001
             pass
 
+
+
+# ---------- AI vositasi (foydalanuvchi havolani gap ichida yuborsa) ----------
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "download_media",
+            "description": (
+                "YouTube, Instagram (reel/post/karusel) yoki Pinterest (pin.it ham) havolasidagi "
+                "video yoki rasmlarni yuklab, foydalanuvchiga fayl qilib yuboradi. Bunday havolalar "
+                "uchun open_page emas, shuni ishlat."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string", "description": "Post yoki video havolasi"}},
+                "required": ["url"],
+            },
+        },
+    }
+]
+
+PROMPT = (
+    "\n\nYouTube, Instagram yoki Pinterest (pin.it) havolasi berilsa, open_page ishlatma: download_media "
+    "bilan yuklab yubor. Vosita fayllarni o'zi alohida yuboradi, sen faqat bir qatorda "
+    "\"Yuklab yuboryapman\" de."
+)
+
+
+async def run_tool(arguments: str) -> str:
+    import json
+
+    import channel  # joriy suhbat konteksti (bot, chat_id)
+
+    try:
+        url = json.loads(arguments or "{}").get("url", "")
+    except ValueError:
+        url = ""
+    urls = find_urls(url)
+    ctx = channel.current.get(None)
+    if not urls or ctx is None:
+        return json.dumps({"error": "YouTube, Instagram yoki Pinterest havolasi kerak"})
+
+    async def job() -> None:
+        async with _sem:
+            workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
+            try:
+                media = await fetch(urls[0], workdir)
+                await send(ctx.bot, ctx.chat_id, media, None)
+            except DownloadError as e:
+                await ctx.bot.send_message(ctx.chat_id, f"❌ {e}")
+            except Exception:  # noqa: BLE001
+                log.exception("Yuklashda xato: %s", urls[0])
+                await ctx.bot.send_message(ctx.chat_id, "❌ Yuklab bo'lmadi.")
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+    task = asyncio.create_task(job())
+    _jobs.add(task)
+    task.add_done_callback(_jobs.discard)
+    return json.dumps({"ok": True, "status": "Yuklanmoqda, fayl alohida yuboriladi"})
+
+
+_jobs: set[asyncio.Task] = set()
