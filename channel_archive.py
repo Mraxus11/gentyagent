@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 
 import tgscraper
@@ -44,7 +45,8 @@ TOOLS = [
             "description": (
                 "Egasining o'z kanalidagi BARCHA postlar arxividan o'qiydi (faqat so'nggilari emas). "
                 "query bilan butun tarix ichidan qidiradi; before_id bilan eskiroq postlarga varaqlaydi; "
-                "oldest_first=true bo'lsa kanalning eng birinchi postlaridan boshlaydi. "
+                "oldest_first=true bo'lsa kanalning eng birinchi postlaridan boshlaydi; post_id bilan "
+                "havoladagi aniq postni (masalan t.me/kanal/78) to'liq ochadi. "
                 "Javobda total (jami postlar soni) va next_before_id (keyingi sahifa) bor. "
                 "Kanal haqida umumiy xulosa so'ralsa, bir necha marta chaqirib ko'proq postni ko'r."
             ),
@@ -55,6 +57,10 @@ TOOLS = [
                     "limit": {"type": "integer", "description": f"Nechta post (1-{MAX_LIMIT}, standart 30)"},
                     "before_id": {"type": "integer", "description": "Shu ID dan eskiroq postlar (varaqlash uchun)"},
                     "oldest_first": {"type": "boolean", "description": "Eng eski postlardan boshlash"},
+                    "post_id": {
+                        "type": "integer",
+                        "description": "Bitta aniq post raqami: t.me/kanal/78 havolasi berilsa 78 ni yoz",
+                    },
                 },
             },
         },
@@ -160,6 +166,19 @@ async def on_edited_channel_post(message: Message) -> None:
     await _save_update(message)
 
 
+def _post_id_from(link) -> int | None:
+    """read_telegram_channel ga 't.me/kanal/78' berilsa, 78 ni ajratadi."""
+    m = re.search(r"/(\d+)/?$", str(link or ""))
+    return int(m.group(1)) if m else None
+
+
+def _name(link: str) -> str:
+    parts = [p for p in str(link).strip().split("?")[0].split("/") if p]
+    if parts and parts[-1].isdigit():
+        parts = parts[:-1]
+    return (parts[-1] if parts else "").lstrip("@").lower()
+
+
 def is_own(arguments: str) -> bool:
     """read_telegram_channel o'z kanalimizga chaqirilganmi?"""
     if not username:
@@ -168,19 +187,38 @@ def is_own(arguments: str) -> bool:
         name = str(json.loads(arguments or "{}").get("channel", ""))
     except (json.JSONDecodeError, AttributeError):
         return False
-    name = name.strip().rstrip("/").split("/")[-1].lstrip("@").lower()
-    return name == username.lower()
+    return _name(name) == username.lower()
 
 
 def _short(text: str, n: int) -> str:
     return text[:n] + ("..." if len(text) > n else "")
 
 
+async def read_post(key: str, post_id: int) -> dict:
+    posts, _ = await storage.channel_posts_query(key, None, 1, post_id + 1, False)
+    post = posts[0] if posts and posts[0]["id"] == post_id else None
+    if post is None and username:  # arxivda yo'q bo'lsa, to'g'ridan-to'g'ri olamiz
+        try:
+            async with tgscraper.AsyncScraper(retries=3, delay=0.5) as s:
+                m = await s.get_message(username, post_id)
+            if m:
+                await storage.channel_posts_upsert(username, [_scraped(m)])
+                posts, _ = await storage.channel_posts_query(key, None, 1, post_id + 1, False)
+                post = posts[0] if posts and posts[0]["id"] == post_id else None
+        except Exception:  # noqa: BLE001
+            log.exception("Postni olib bo'lmadi: %s", post_id)
+    if post is None:
+        return {"error": f"{post_id}-post topilmadi (o'chirilgan bo'lishi mumkin)."}
+    return {"channel": f"@{username}" if username else channel_ref, "post": {**post, "text": _short(post["text"] or "", 4000)}}
+
+
 async def read(query: str | None = None, limit: int = 30, before_id: int | None = None,
-               oldest_first: bool = False) -> dict:
+               oldest_first: bool = False, post_id: int | None = None) -> dict:
     key = username or (str(chat_id) if chat_id else None)
     if not key:
         return {"error": "Kanal ulanmagan (CHANNEL_ID)."}
+    if post_id:
+        return await read_post(key, int(post_id))
     meta = await storage.channel_posts_meta(key)
     # Arxiv bo'sh yoki eskirgan bo'lsa, darhol yangilaymiz
     if username and (not meta["count"] or time.monotonic() - _last_sync > 10 * 60) and not _lock.locked():
@@ -223,7 +261,9 @@ async def read(query: str | None = None, limit: int = 30, before_id: int | None 
 async def run_tool(arguments: str) -> str:
     try:
         args = json.loads(arguments or "{}")
-        result = await read(args.get("query"), args.get("limit", 30), args.get("before_id"), args.get("oldest_first", False))
+        post_id = args.get("post_id") or _post_id_from(args.get("channel"))
+        result = await read(args.get("query"), args.get("limit", 30), args.get("before_id"),
+                            args.get("oldest_first", False), post_id)
     except (json.JSONDecodeError, ValueError, TypeError) as e:
         result = {"error": f"Noto'g'ri argument: {e}"}
     except Exception:  # noqa: BLE001

@@ -136,7 +136,8 @@ def build_system_prompt() -> str:
             f"\n\nEgasining o'z kanali ({channel.CHANNEL_ID}) postlarining to'liq arxivi bor: shu kanal "
             "haqidagi har qanday savolda read_telegram_channel emas, read_my_channel ishlat. U butun tarix "
             "ichidan qidiradi (query), varaqlaydi (before_id) va eng eski postlardan boshlay oladi "
-            "(oldest_first). Javobdagi total_posts — kanaldagi jami postlar soni."
+            "(oldest_first). Shu kanal postiga havola (t.me/.../78) berilsa, read_my_channel(post_id=78) bilan "
+            "och, open_page emas. Javobdagi total_posts — kanaldagi jami postlar soni."
         )
     if premium_emoji.available():
         prompt += (
