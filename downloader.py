@@ -41,7 +41,7 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif"
 
 URL_RE = re.compile(
     r"(?:https?://)?(?:[\w-]+\.)*(?:"
-    r"(?:instagram\.com|instagr\.am)/(?:[\w.]+/)?(?:p|reel|reels|tv)/|"
+    r"(?:instagram\.com|instagr\.am)/(?:[\w.]+/)?(?:p|reel|reels|tv|share)/|"
     r"pinterest\.[a-z.]+/pin/|pin\.it/"
     r")[^\s<>\"'«»]+",
     re.I,
@@ -205,6 +205,8 @@ async def to_h264(src: Path) -> Media:
     dst = src.with_name(src.stem + ".tg.mp4")
     size = src.stat().st_size
     ok_codecs = info.vcodec == "h264" and info.acodec in (None, "aac")
+    log.info("Video: %s/%s %dx%d, %.1f MB -> %s", info.vcodec, info.acodec, info.width, info.height,
+             size / 1048576, "nusxa" if ok_codecs and size <= MAX_BYTES else "qayta kodlash")
     if ok_codecs and size <= MAX_BYTES:
         # Faqat MP4 ga qayta o'raymiz (tez, sifat yo'qolmaydi)
         code, out = await run(
@@ -339,34 +341,56 @@ def friendly(err: str, url: str) -> str:
     return f"{site}dan yuklab bo'lmadi."
 
 
+IG_POST_RE = re.compile(r"instagram\.com/(?:(?!share/)[\w.]+/)?(?:p|reel|reels|tv)/[\w-]+", re.I)
+
+
 async def resolve(url: str) -> str:
-    """pin.it kabi qisqa havolalarni asl manzilga ochadi."""
-    if not re.search(r"//(?:[\w-]+\.)?(?:pin\.it|instagr\.am)/", url, re.I):
+    """pin.it va instagram.com/share/... kabi qisqa havolalarni asl manzilga ochadi."""
+    is_share = re.search(r"instagram\.com/share/", url, re.I)
+    if not is_share and not re.search(r"//(?:[\w-]+\.)?(?:pin\.it|instagr\.am)/", url, re.I):
         return url
     import httpx
+    from urllib.parse import unquote
 
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=20,
                                      headers={"User-Agent": "Mozilla/5.0"}) as client:
             r = await client.get(url)
-            final = str(r.url)
+            hops = [str(h.url) for h in r.history] + [str(r.url)]
     except Exception as e:  # noqa: BLE001
         log.info("Qisqa havolani ochib bo'lmadi %s: %s", url, e)
         return url
+    for hop in hops:
+        # Instagram login sahifasiga yuborsa ham, asl post manzili ?next=... ichida bo'ladi
+        m = IG_POST_RE.search(unquote(hop))
+        if m:
+            return "https://www." + m.group(0).replace("/reels/", "/reel/") + "/"
+        m = re.search(r"[?&]next=/((?:p|reel|reels|tv)/[\w-]+)", unquote(hop))
+        if m:
+            return "https://www.instagram.com/" + m.group(1).replace("reels/", "reel/") + "/"
+    final = hops[-1]
     m = re.search(r"(https://[^/]*pinterest\.[a-z.]+/pin/[\w-]+)", final)
-    return m.group(1) + "/" if m else final
+    if m:
+        return m.group(1) + "/"
+    if is_share:
+        log.info("Instagram share havolasi ochilmadi: %s -> %s", url, final)
+    return final
 
 
 async def fetch(url: str, workdir: Path) -> list[Media]:
     cookies = cookies_file(workdir)
-    # Avval gallery-dl (Instagram API'si bilan tez, rasmlarni ham oladi), bo'lmasa yt-dlp
-    order = [gallery_dl, ytdlp]
+    # Reels/video: yt-dlp birinchi (gallery-dl cookie'siz 401 qaytarib, vaqt yeydi).
+    # Post/karusel va Pinterest: gallery-dl birinchi (rasmlarni ham oladi), bo'lmasa yt-dlp.
+    video_url = re.search(r"instagram\.com/(?:[\w.]+/)?(?:reel|reels|tv)/", url, re.I)
+    order = [ytdlp, gallery_dl] if video_url else [gallery_dl, ytdlp]
     errors = []
     files: list[Path] = []
     for fn in order:
+        t = time.monotonic()
         try:
             files = await fn(url, workdir, cookies)
             if files:
+                log.info("%s: %d ta fayl, %.1f s", fn.__name__, len(files), time.monotonic() - t)
                 break
         except DownloadError:
             raise
@@ -377,11 +401,13 @@ async def fetch(url: str, workdir: Path) -> list[Media]:
         raise DownloadError(friendly(" ".join(errors), url))
 
     media = []
+    t = time.monotonic()
     for f in files[:20]:
         if f.suffix.lower() in VIDEO_EXT:
             media.append(await to_h264(f))
         else:
             media.append(await to_photo(f))
+    log.info("Tayyorlash (ffmpeg): %.1f s", time.monotonic() - t)
     return media
 
 
