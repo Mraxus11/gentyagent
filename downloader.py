@@ -27,6 +27,7 @@ ENABLED = os.getenv("DOWNLOADER", "true").lower() not in ("0", "false", "no", "o
 MAX_MB = float(os.getenv("DL_MAX_MB", "49"))  # Bot API orqali yuborish limiti 50 MB
 MAX_MINUTES = float(os.getenv("DL_MAX_MINUTES", "30"))  # bundan uzun videolar yuklanmaydi
 PARALLEL = int(os.getenv("DL_PARALLEL", "2"))
+TIMEOUT = float(os.getenv("DL_TIMEOUT", "300"))  # bitta havola uchun umumiy vaqt (soniya)
 # Netscape cookies.txt mazmuni (oddiy matn yoki base64). Instagram/YouTube blok qilsa kerak bo'ladi.
 COOKIES = os.getenv("DL_COOKIES", "")
 
@@ -130,8 +131,39 @@ def cookies_file(workdir: Path) -> str | None:
         except Exception:  # noqa: BLE001
             pass
     path = workdir / "cookies.txt"
-    path.write_text(raw if raw.endswith("\n") else raw + "\n")
+    path.write_text(normalize_cookies(raw))
     return str(path)
+
+
+def normalize_cookies(raw: str) -> str:
+    """Railway yoki nusxalashda TAB'lar bo'shliqqa aylanib qoladi: qatorlarni qayta TAB bilan yig'amiz."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for line in raw.replace("\r", "").split("\n"):
+        line = line.strip()
+        if not line or (line.startswith("#") and not line.startswith("#HttpOnly_")):
+            continue
+        parts = line.split("\t") if line.count("\t") >= 6 else line.split()
+        if len(parts) < 7:
+            continue
+        lines.append("\t".join(parts[:6] + [" ".join(parts[6:])]))
+    return "\n".join(lines) + "\n"
+
+
+class _QuietLogger:
+    """yt-dlp xabarlarini logga yozadi, lekin cookie qiymatlarini chiqarmaydi."""
+
+    def debug(self, msg: str) -> None:
+        pass
+
+    def info(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        if "cookie" not in msg.lower():
+            log.info("yt-dlp: %s", msg[:300])
+
+    def error(self, msg: str) -> None:
+        log.info("yt-dlp: %s", msg[:500])
 
 
 async def run(*args: str, timeout: float = 900) -> tuple[int, str]:
@@ -144,6 +176,9 @@ async def run(*args: str, timeout: float = 900) -> tuple[int, str]:
         proc.kill()
         await proc.wait()
         raise DownloadError("Yuklash juda uzoq davom etdi.")
+    except asyncio.CancelledError:  # umumiy vaqt tugadi: jarayonni ham to'xtatamiz
+        proc.kill()
+        raise
     return proc.returncode, out.decode(errors="replace")
 
 
@@ -260,6 +295,7 @@ def _ytdlp_download(url: str, workdir: Path, cookies: str | None) -> list[Path]:
         "ffmpeg_location": ffmpeg_bin(),
         "quiet": True,
         "no_warnings": True,
+        "logger": _QuietLogger(),
         "noprogress": True,
         "socket_timeout": 30,
         "retries": 3,
@@ -367,6 +403,13 @@ async def fetch(url: str, workdir: Path) -> list[Media]:
     return media
 
 
+async def fetch_with_timeout(url: str, workdir: Path) -> list[Media]:
+    try:
+        return await asyncio.wait_for(fetch(url, workdir), TIMEOUT)
+    except asyncio.TimeoutError:
+        raise DownloadError(f"Yuklash {TIMEOUT / 60:.0f} daqiqadan oshdi, to'xtatildi.") from None
+
+
 # ---------- Telegram'ga yuborish ----------
 
 async def send(bot: Bot, chat_id: int, media: list[Media], reply_to: int | None) -> None:
@@ -409,7 +452,7 @@ async def handle(message: Message, bot: Bot) -> None:
             for url in urls:
                 workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
                 try:
-                    media = await fetch(url, workdir)
+                    media = await fetch_with_timeout(url, workdir)
                     await bot.send_chat_action(message.chat.id, "upload_video")
                     await send(bot, message.chat.id, media, message.message_id)
                 except DownloadError as e:
@@ -473,7 +516,7 @@ async def run_tool(arguments: str) -> str:
         async with _sem:
             workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
             try:
-                media = await fetch(urls[0], workdir)
+                media = await fetch_with_timeout(urls[0], workdir)
                 await send(ctx.bot, ctx.chat_id, media, None)
             except DownloadError as e:
                 await ctx.bot.send_message(ctx.chat_id, f"❌ {e}")
