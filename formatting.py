@@ -245,6 +245,7 @@ TOOL_STATUS = {
     "web_search": "🔎 Ishonchli saytlardan qidirilmoqda...",
     "open_page": "📄 Sahifa o'qilmoqda...",
     "read_telegram_channel": "📡 Kanal postlari o'qilmoqda...",
+    "read_my_channel": "📚 Kanal arxivi o'qilmoqda...",
     "find_telegram_channels": "🔭 Kanallar qidirilmoqda...",
     "channel_stats": "📊 Statistika yig'ilmoqda...",
     "draft_channel_post": "✍️ Post tayyorlanmoqda...",

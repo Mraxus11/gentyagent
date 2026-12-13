@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 import admin
 import channel
+import channel_archive
 import chess_game
 import dsml
 import formatting
@@ -70,6 +71,7 @@ log = logging.getLogger("genty")
 ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
 dp = Dispatcher()
 dp.include_router(channel.router)
+dp.include_router(channel_archive.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
 dp.message.outer_middleware(admin.TrackMiddleware())
@@ -129,6 +131,13 @@ def build_system_prompt() -> str:
         )
     if channel.ENABLED:
         prompt += channel.PROMPT.format(channel=channel.CHANNEL_ID)
+    if channel.CHANNEL_ID:
+        prompt += (
+            f"\n\nEgasining o'z kanali ({channel.CHANNEL_ID}) postlarining to'liq arxivi bor: shu kanal "
+            "haqidagi har qanday savolda read_telegram_channel emas, read_my_channel ishlat. U butun tarix "
+            "ichidan qidiradi (query), varaqlaydi (before_id) va eng eski postlardan boshlay oladi "
+            "(oldest_first). Javobdagi total_posts — kanaldagi jami postlar soni."
+        )
     if premium_emoji.available():
         prompt += (
             "\n\nEgasining premium emojilari bor, ular avtomatik premium ko'rinishda chiqadi. "
@@ -144,6 +153,10 @@ async def run_tool(name: str, arguments: str) -> str:
         return await chess_game.run_tool(arguments)
     if name in ("draft_channel_post", "channel_stats") and channel.ENABLED:
         return await channel.run_tool(name, arguments)
+    if name == "read_my_channel" and channel.CHANNEL_ID:
+        return await channel_archive.run_tool(arguments)
+    if name == "read_telegram_channel" and channel_archive.is_own(arguments):
+        return await channel_archive.run_tool(arguments)  # o'z kanali: to'liq arxivdan
     if name in ("read_telegram_channel", "find_telegram_channels") and tgchannels.ENABLED:
         return await tgchannels.run_tool(name, arguments)
     if name in ("web_search", "open_page") and websearch.ENABLED:
@@ -219,6 +232,7 @@ async def ask_ai(history: list[dict], model: str | None = None, drafter=None) ->
         + (tgchannels.TOOLS if tgchannels.ENABLED else [])
         + (tgchannels.FIND_TOOLS if tgchannels.ENABLED and websearch.ENABLED else [])
         + (channel.TOOLS if channel.ENABLED else [])
+        + (channel_archive.TOOLS if channel.CHANNEL_ID else [])
         + chess_game.TOOLS
         + quiz.TOOLS
     )
@@ -513,6 +527,7 @@ async def main() -> None:
         "database": bool(DATABASE_URL), "allowed": len(ALLOWED_USER_IDS),
     }
     await admin.setup(storage, bot)
+    await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
     log.info(
         "Bot ishga tushdi (model: %s, qidiruv: %s, kanallar: %s, o'z kanal: %s)",
         AI_MODEL,

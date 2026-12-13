@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS channel_posts (
+    channel TEXT NOT NULL,
+    post_id BIGINT NOT NULL,
+    date    TIMESTAMPTZ,
+    text    TEXT NOT NULL DEFAULT '',
+    views   INTEGER,
+    media   TEXT,
+    url     TEXT,
+    PRIMARY KEY (channel, post_id)
+);
 """
 
 USER_FIELDS = ("user_id", "first_name", "username", "first_seen", "last_seen", "messages", "blocked", "bot_blocked")
@@ -82,6 +92,7 @@ class MemoryStorage:
         self._quizzes: list[dict] = []
         self._broadcasts: list[dict] = []
         self._settings: dict[str, str] = {}
+        self._posts: dict[str, dict[int, dict]] = defaultdict(dict)
 
     async def start(self) -> None:
         log.warning("DATABASE_URL yo'q — tarix faqat xotirada (qayta ishga tushsa o'chadi)")
@@ -198,6 +209,42 @@ class MemoryStorage:
             self._settings[key] = value
         else:
             self._settings.pop(key, None)
+
+    # --- Kanal postlari arxivi ---
+    async def channel_posts_upsert(self, channel: str, posts: list[dict]) -> None:
+        store = self._posts[channel.lower()]
+        for p in posts:
+            old = store.get(p["id"], {})
+            store[p["id"]] = {
+                "id": p["id"],
+                "date": p.get("date") or old.get("date"),
+                "text": p.get("text") or old.get("text") or "",
+                "views": p.get("views") if p.get("views") is not None else old.get("views"),
+                "media": p.get("media") or old.get("media"),
+                "url": p.get("url") or old.get("url"),
+            }
+
+    async def channel_posts_meta(self, channel: str) -> dict:
+        store = self._posts.get(channel.lower()) or {}
+        dates = [p["date"] for p in store.values() if p["date"]]
+        return {
+            "count": len(store),
+            "max_id": max(store) if store else None,
+            "first_date": min(dates).isoformat() if dates else None,
+            "last_date": max(dates).isoformat() if dates else None,
+        }
+
+    async def channel_posts_query(self, channel: str, query: str | None, limit: int,
+                                  before_id: int | None, oldest_first: bool) -> tuple[list[dict], int]:
+        items = list((self._posts.get(channel.lower()) or {}).values())
+        if query:
+            q = query.lower()
+            items = [p for p in items if q in (p["text"] or "").lower()]
+        matched = len(items)
+        if before_id:
+            items = [p for p in items if p["id"] < before_id]
+        items.sort(key=lambda p: p["id"], reverse=not oldest_first)
+        return [_post_out(p) for p in items[:limit]], matched
 
 
 class PostgresStorage:
@@ -383,6 +430,49 @@ class PostgresStorage:
         else:
             await self.pool.execute("DELETE FROM settings WHERE key = $1", key)
 
+    # --- Kanal postlari arxivi ---
+    async def channel_posts_upsert(self, channel: str, posts: list[dict]) -> None:
+        await self.pool.executemany(
+            "INSERT INTO channel_posts (channel, post_id, date, text, views, media, url) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (channel, post_id) DO UPDATE SET "
+            "date = COALESCE(EXCLUDED.date, channel_posts.date), "
+            "text = CASE WHEN EXCLUDED.text <> '' THEN EXCLUDED.text ELSE channel_posts.text END, "
+            "views = COALESCE(EXCLUDED.views, channel_posts.views), "
+            "media = COALESCE(EXCLUDED.media, channel_posts.media), "
+            "url = COALESCE(EXCLUDED.url, channel_posts.url)",
+            [(channel.lower(), p["id"], p.get("date"), p.get("text") or "", p.get("views"),
+              p.get("media"), p.get("url")) for p in posts],
+        )
+
+    async def channel_posts_meta(self, channel: str) -> dict:
+        row = await self.pool.fetchrow(
+            "SELECT count(*) AS count, max(post_id) AS max_id, min(date) AS first_date, max(date) AS last_date "
+            "FROM channel_posts WHERE channel = $1", channel.lower(),
+        )
+        return {
+            "count": row["count"],
+            "max_id": row["max_id"],
+            "first_date": row["first_date"].isoformat() if row["first_date"] else None,
+            "last_date": row["last_date"].isoformat() if row["last_date"] else None,
+        }
+
+    async def channel_posts_query(self, channel: str, query: str | None, limit: int,
+                                  before_id: int | None, oldest_first: bool) -> tuple[list[dict], int]:
+        where, args = "channel = $1", [channel.lower()]
+        if query:
+            args.append(f"%{query}%")
+            where += f" AND text ILIKE ${len(args)}"
+        matched = await self.pool.fetchval(f"SELECT count(*) FROM channel_posts WHERE {where}", *args)
+        if before_id:
+            args.append(int(before_id))
+            where += f" AND post_id < ${len(args)}"
+        args.append(int(limit))
+        rows = await self.pool.fetch(
+            f"SELECT post_id AS id, date, text, views, media, url FROM channel_posts WHERE {where} "
+            f"ORDER BY post_id {'ASC' if oldest_first else 'DESC'} LIMIT ${len(args)}", *args,
+        )
+        return [_post_out(dict(r)) for r in rows], matched
+
     async def cleanup_old(self) -> int:
         result = await self.pool.execute(
             "DELETE FROM messages WHERE created_at < now() - make_interval(days => $1)",
@@ -399,6 +489,11 @@ class PostgresStorage:
             except Exception:  # noqa: BLE001
                 log.exception("Eski xabarlarni tozalashda xato")
             await asyncio.sleep(6 * 3600)
+
+
+def _post_out(p: dict) -> dict:
+    d = p.get("date")
+    return {**p, "date": d.isoformat() if hasattr(d, "isoformat") else d}
 
 
 def make_storage(database_url: str | None, limit: int, retention_days: int):

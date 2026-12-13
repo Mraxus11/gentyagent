@@ -75,6 +75,8 @@ Hisob panel o'rnatilgan kundan boshlanadi (oldingi foydalanuvchilar keyingi xaba
 | `CHESS_DEPTH` | 3 | Shaxmat AI kuchi (2–4) |
 | `STREAMING` | true | Javobni yozilish jarayonida jonli ko'rsatish ("O'ylanmoqda…", qidiruv holati, matn oqimi) |
 | `TG_CHANNELS_ENABLED` | true | Telegram kanallarini o'qish |
+| `CHANNEL_SYNC_MINUTES` | 30 | O'z kanal arxivi necha daqiqada yangilanadi |
+| `CHANNEL_ARCHIVE_MAX_PAGES` | 500 | Arxivni yig'ishda ko'pi bilan nechta sahifa (1 sahifa ≈ 20 post) |
 | `AI_THINKING` | disabled | DeepSeek thinking rejimi (`enabled` qilish vosita chaqiruvlarini beqaror qilishi mumkin) |
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
@@ -116,6 +118,7 @@ Hisob panel o'rnatilgan kundan boshlanadi (oldingi foydalanuvchilar keyingi xaba
 - Postlar formatlangan bo'ladi (qalin, kursiv, havola, iqtibos, spoiler, emoji).
 - **Rasmli post:** avval rasmni yuboring, keyin "shu rasm bilan kanalga post qil" deng (izoh 1024 belgigacha).
 - **Havola tugmalari:** "ostiga 'Saytga o'tish' tugmasi qo'y, havola https://..." desangiz, post ostida tugma bo'ladi.
+- **Barcha postlarni o'qish:** bot kanalning butun tarixini yig'ib saqlaydi (ochiq sahifani orqaga varaqlab, keyin har 30 daqiqada yangilarini) va kanalga chiqqan har yangi postni darhol yozib oladi. "Kanalimda Python haqida nima yozganman?", "eng birinchi postlarim qanday edi?", "kanalimda jami nechta post bor?" kabi savollarga butun arxivdan javob beradi. Doimiy saqlash uchun PostgreSQL (`DATABASE_URL`) kerak, aks holda bot qayta ishga tushganda arxiv qaytadan yig'iladi.
 - "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
 
 **Statistika:** "kanal statistikasi" yoki `/stat` desangiz, bot jadval, so'nggi postlar ko'rishlari grafigi (matnli) va top postlar havolalari bilan statistika yuboradi.
