@@ -168,6 +168,24 @@ Bazani qo'lda boshqarish shart emas: jadval, tozalash va hajm cheklovi kod ichid
 - Kuchi: `CHESS_DEPTH` (standart 3; 2 — osonroq, 4 — kuchliroq, lekin sekinroq).
 - O'yin holati xotirada saqlanadi: bot qayta ishga tushsa, joriy o'yin yo'qoladi.
 
+## 📥 Video va rasm yuklab olish
+
+Botga YouTube, Instagram (reels, post, karusel) yoki Pinterest havolasini tashlang — bot uni
+AI'siz to'g'ridan-to'g'ri yuklab, video yoki rasm (albom) qilib qaytaradi. Havola bilan
+"yuklab ber" deb yozsangiz ham bo'ladi.
+
+- Video: [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense).
+- Rasm va karusellar: [gallery-dl](https://github.com/mikf/gallery-dl) (GPL-2). Kodini import
+  qilmaymiz, alohida dastur sifatida ishga tushiramiz, repo MIT bo'lib qoladi.
+- Har bir video `ffmpeg` orqali MP4 (H.264 + AAC) ga o'tkaziladi: VP9/AV1 iPhone va Mac'da ochilmaydi.
+  50 MB dan katta bo'lsa, limitga sig'adigan qilib siqiladi.
+- Railway'da ffmpeg `railpack.json` orqali o'rnatiladi. YouTube uchun JS runtime `deno` pip paketidan.
+
+Instagram yoki YouTube server IP'sini bloklasa, brauzerdan `cookies.txt` (Netscape format)
+eksport qilib, mazmunini (yoki base64) `DL_COOKIES` o'zgaruvchisiga qo'ying.
+
+Sozlamalar: `DOWNLOADER=false` (o'chirish), `DL_MAX_MB=49`, `DL_MAX_MINUTES=30`, `DL_PARALLEL=2`.
+
 ## Litsenziya
 
 Loyiha [MIT litsenziyasi](LICENSE) ostida tarqatiladi: kodni bepul ishlatish, o'zgartirish va tarqatish mumkin, faqat mualliflik va litsenziya matni saqlanishi kerak.
