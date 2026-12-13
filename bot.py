@@ -23,6 +23,7 @@ import chess_game
 import downloader
 import dsml
 import formatting
+import inline_mode
 import premium_emoji
 import quiz
 import stats
@@ -77,6 +78,7 @@ dp.include_router(channel.router)
 dp.include_router(channel_archive.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
+dp.include_router(inline_mode.router)
 dp.message.outer_middleware(admin.TrackMiddleware())
 
 storage = make_storage(DATABASE_URL, HISTORY_LIMIT, RETENTION_DAYS)
@@ -232,19 +234,29 @@ async def _complete(drafter, **kwargs) -> tuple[str, list[dict], str | None, str
     return content, calls, finish, reasoning
 
 
-async def ask_ai(history: list[dict], model: str | None = None, drafter=None) -> str:
+INLINE_PROMPT = (
+    "\n\nHozir sen inline/guest rejimidasan: javobing boshqa chatga bitta xabar bo'lib joylanadi. "
+    "Juda qisqa va aniq yoz (odatda 1-5 qator). Fayl, test, shaxmat yoki kanal posti yubora olmaysan."
+)
+
+
+async def ask_ai(history: list[dict], model: str | None = None, drafter=None, inline: bool = False) -> str:
     model = model or admin.settings.get("ai_model") or AI_MODEL
-    messages = [{"role": "system", "content": build_system_prompt()}, *trimmed_history(history)]
+    system = build_system_prompt() + (INLINE_PROMPT if inline else "")
+    messages = [{"role": "system", "content": system}, *trimmed_history(history)]
     tools = (
         (websearch.TOOLS if websearch.ENABLED else [])
         + (tgchannels.TOOLS if tgchannels.ENABLED else [])
         + (tgchannels.FIND_TOOLS if tgchannels.ENABLED and websearch.ENABLED else [])
-        + (channel.TOOLS if channel.ENABLED else [])
         + (channel_archive.TOOLS if channel.CHANNEL_ID else [])
-        + (downloader.TOOLS if downloader.ENABLED else [])
-        + chess_game.TOOLS
-        + quiz.TOOLS
     )
+    if not inline:  # bu vositalar shu chatga alohida xabar yuboradi
+        tools += (
+            (channel.TOOLS if channel.ENABLED else [])
+            + (downloader.TOOLS if downloader.ENABLED else [])
+            + chess_game.TOOLS
+            + quiz.TOOLS
+        )
 
     for step in range(MAX_TOOL_STEPS + 1):
         last_step = step == MAX_TOOL_STEPS
@@ -542,6 +554,13 @@ async def main() -> None:
     }
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
+    await inline_mode.setup(
+        bot,
+        ask=lambda text: ask_ai([{"role": "user", "content": text}], inline=True),
+        allowed=lambda uid: not ALLOWED_USER_IDS or uid in ALLOWED_USER_IDS,
+        incoming_text=incoming_text,
+        owner_id=min(ALLOWED_USER_IDS) if ALLOWED_USER_IDS else None,
+    )
     log.info(
         "Bot ishga tushdi (model: %s, qidiruv: %s, kanallar: %s, o'z kanal: %s)",
         AI_MODEL,
