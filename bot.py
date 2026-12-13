@@ -2,9 +2,11 @@
 
 import asyncio
 import base64
+import json
 import re
 import logging
 import os
+import sys
 from collections import defaultdict
 from datetime import date
 
@@ -70,7 +72,21 @@ Haddan oshirma: qisqa javobga sarlavha qo'yma. Mos joylarda mavzuga mos emojidan
 
 TELEGRAM_LIMIT = 4096
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+class _RailwayFormatter(logging.Formatter):
+    """Railway stderr'dagi har qatorni "error" deb belgilaydi. Shuning uchun stdout'ga JSON yozamiz:
+    "level" maydoni bo'yicha Railway haqiqiy darajani (info/warn/error) ko'rsatadi."""
+
+    LEVELS = {"WARNING": "warn", "CRITICAL": "error"}
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = super().format(record)
+        return json.dumps({"message": text, "level": self.LEVELS.get(record.levelname, record.levelname.lower())},
+                          ensure_ascii=False)
+
+
+_handler = logging.StreamHandler(sys.stdout)
+_handler.setFormatter(_RailwayFormatter("%(name)s: %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_handler])
 log = logging.getLogger("genty")
 
 ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=120)
@@ -176,12 +192,21 @@ async def run_tool(name: str, arguments: str) -> str:
     return '{"error": "Bu vosita mavjud emas"}'
 
 
+async def _safe_tool(name: str, arguments: str) -> str:
+    """Bitta vosita xatosi butun javobni buzmasin: xatoni AI ga matn qilib qaytaramiz."""
+    try:
+        return await run_tool(name, arguments)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Vosita xatosi: %s", name)
+        return json.dumps({"error": f"Vositada xatolik: {type(e).__name__}"})
+
+
 async def _run_calls(calls: list[dict]) -> list[dict]:
     """Vositalarni parallel bajaradi va 'tool' xabarlarini qaytaradi."""
     for c in calls:
         log.info("Vosita: %s %s", c["function"]["name"], c["function"]["arguments"])
     results = await asyncio.gather(
-        *(run_tool(c["function"]["name"], c["function"]["arguments"]) for c in calls)
+        *(_safe_tool(c["function"]["name"], c["function"]["arguments"]) for c in calls)
     )
     return [
         {"role": "tool", "tool_call_id": c["id"], "content": r} for c, r in zip(calls, results)
@@ -442,6 +467,10 @@ async def handle_turn(
         except openai.APIConnectionError:
             await message.answer("AI xizmatiga ulanib bo'lmadi. Keyinroq urinib ko'ring.")
             return
+        except Exception:  # noqa: BLE001 — foydalanuvchi javobsiz qolmasin
+            log.exception("Javob tayyorlashda kutilmagan xato")
+            await message.answer("Kechirasiz, xatolik yuz berdi. Qayta urinib ko'ring.")
+            return
         finally:
             stop.set()
             await typing
@@ -479,7 +508,7 @@ async def group_turn(message: Message, bot: Bot, api_content, model: str | None 
     try:
         answer = await ask_ai([{"role": "user", "content": api_content}], model=model,
                               extra_system=GROUP_PROMPT.format(username=groups.username))
-    except openai.OpenAIError:
+    except Exception:  # noqa: BLE001
         log.exception("Guruhda AI xatosi")
         answer = "Kechirasiz, hozir javob bera olmadim. Keyinroq urinib ko'ring."
     finally:
