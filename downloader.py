@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aiogram import Bot
-from aiogram.types import FSInputFile, InputMediaPhoto, InputMediaVideo, Message
+from aiogram.types import FSInputFile, InputMediaDocument, InputMediaPhoto, InputMediaVideo, Message
 
 log = logging.getLogger("genty.downloader")
 
@@ -27,6 +27,8 @@ ENABLED = os.getenv("DOWNLOADER", "true").lower() not in ("0", "false", "no", "o
 MAX_MB = float(os.getenv("DL_MAX_MB", "49"))  # Bot API orqali yuborish limiti 50 MB
 MAX_MINUTES = float(os.getenv("DL_MAX_MINUTES", "30"))  # bundan uzun videolar yuklanmaydi
 PARALLEL = int(os.getenv("DL_PARALLEL", "2"))
+# Rasmlar fayl (document) qilib yuboriladi: Telegram foto sifatida siqib, xiralashtiradi
+PHOTO_AS_FILE = os.getenv("DL_PHOTO_AS_FILE", "true").lower() not in ("0", "false", "no", "off")
 TIMEOUT = float(os.getenv("DL_TIMEOUT", "300"))  # bitta havola uchun umumiy vaqt (soniya)
 # Netscape cookies.txt mazmuni (oddiy matn yoki base64). Instagram/YouTube blok qilsa kerak bo'ladi.
 COOKIES = os.getenv("DL_COOKIES", "")
@@ -264,7 +266,7 @@ async def to_photo(src: Path) -> Media:
         code, _ = await run(ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(src), "-q:v", "2", str(path))
         if code != 0 or not path.exists():
             return Media(src, "document")
-    kind = "photo" if path.stat().st_size <= PHOTO_MAX_BYTES else "document"
+    kind = "photo" if path.stat().st_size <= PHOTO_MAX_BYTES and not PHOTO_AS_FILE else "document"
     return Media(path, kind)
 
 
@@ -440,8 +442,18 @@ async def send(bot: Bot, chat_id: int, media: list[Media], reply_to: int | None)
                 await send(bot, chat_id, [one], reply_to)
             else:
                 await bot.send_media_group(chat_id, items, reply_to_message_id=reply_to if i == 0 else None)
-    for m in docs:
-        await bot.send_document(chat_id, FSInputFile(m.path), reply_to_message_id=reply_to)
+    if len(docs) == 1:
+        await bot.send_document(chat_id, FSInputFile(docs[0].path), reply_to_message_id=reply_to)
+    elif docs:
+        for i in range(0, len(docs), 10):  # hujjatlar albomi (asl sifat)
+            chunk = docs[i:i + 10]
+            if len(chunk) == 1:
+                await bot.send_document(chat_id, FSInputFile(chunk[0].path))
+            else:
+                await bot.send_media_group(
+                    chat_id, [InputMediaDocument(media=FSInputFile(m.path)) for m in chunk],
+                    reply_to_message_id=reply_to if i == 0 else None,
+                )
 
 
 async def handle(message: Message, bot: Bot) -> None:
