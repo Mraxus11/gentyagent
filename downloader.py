@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,11 +57,12 @@ class DownloadError(Exception):
 
 @dataclass
 class Media:
-    path: Path
+    path: Path | None
     kind: str  # "video" | "photo" | "document"
     width: int | None = None
     height: int | None = None
     duration: int | None = None
+    file_id: str | None = None  # Telegram'da allaqachon bor fayl (keshdan)
 
 
 def find_urls(text: str) -> list[str]:
@@ -315,7 +317,7 @@ async def gallery_dl(url: str, workdir: Path, cookies: str | None) -> list[Path]
     out = workdir / "gdl"
     out.mkdir()
     args = [sys.executable, "-m", "gallery_dl", "-q", "-D", str(out),
-            "-o", "videos=true", "--range", "1-20", "--http-timeout", "30"]
+            "-o", "videos=true", "--sleep-request", "0", "--range", "1-20", "--http-timeout", "30"]
     if cookies:
         args += ["--cookies", cookies]
     code, text = await run(*args, url, timeout=600)
@@ -356,11 +358,9 @@ async def resolve(url: str) -> str:
 
 
 async def fetch(url: str, workdir: Path) -> list[Media]:
-    url = await resolve(url)
     cookies = cookies_file(workdir)
-    is_reel = bool(re.search(r"instagram\.com/(?:[\w.]+/)?(?:reels?|tv)/", url))
-    # Reels — avval yt-dlp; post/karusel va Pinterest — avval gallery-dl (rasmlarni ham oladi)
-    order = [ytdlp, gallery_dl] if is_reel else [gallery_dl, ytdlp]
+    # Avval gallery-dl (Instagram API'si bilan tez, rasmlarni ham oladi), bo'lmasa yt-dlp
+    order = [gallery_dl, ytdlp]
     errors = []
     files: list[Path] = []
     for fn in order:
@@ -394,46 +394,99 @@ async def fetch_with_timeout(url: str, workdir: Path) -> list[Media]:
 
 # ---------- Telegram'ga yuborish ----------
 
-async def send(bot: Bot, chat_id: int, media: list[Media], reply_to: int | None) -> None:
+def _src(m: Media):
+    return m.file_id or FSInputFile(m.path)
+
+
+async def send(bot: Bot, chat_id: int, media: list[Media], reply_to: int | None) -> list:
+    """Yuboradi va yuborilgan xabarlarni qaytaradi (file_id keshi uchun)."""
+    sent: list = []
     group = [m for m in media if m.kind in ("photo", "video")]
     docs = [m for m in media if m.kind == "document"]
     if len(group) == 1:
         m = group[0]
         if m.kind == "video":
-            await bot.send_video(
-                chat_id, FSInputFile(m.path), width=m.width, height=m.height, duration=m.duration,
+            sent += _as_list(await bot.send_video(
+                chat_id, _src(m), width=m.width, height=m.height, duration=m.duration,
                 supports_streaming=True, reply_to_message_id=reply_to,
-            )
+            ))
         else:
-            await bot.send_photo(chat_id, FSInputFile(m.path), reply_to_message_id=reply_to)
+            sent += _as_list(await bot.send_photo(chat_id, _src(m), reply_to_message_id=reply_to))
     else:
         for i in range(0, len(group), 10):  # albomda ko'pi bilan 10 ta
             items = []
             for m in group[i:i + 10]:
                 if m.kind == "video":
                     items.append(InputMediaVideo(
-                        media=FSInputFile(m.path), width=m.width, height=m.height,
+                        media=_src(m), width=m.width, height=m.height,
                         duration=m.duration, supports_streaming=True,
                     ))
                 else:
-                    items.append(InputMediaPhoto(media=FSInputFile(m.path)))
+                    items.append(InputMediaPhoto(media=_src(m)))
             if len(items) == 1:
                 one = group[i]
-                await send(bot, chat_id, [one], reply_to)
+                sent += await send(bot, chat_id, [one], reply_to)
             else:
-                await bot.send_media_group(chat_id, items, reply_to_message_id=reply_to if i == 0 else None)
+                sent += _as_list(await bot.send_media_group(chat_id, items, reply_to_message_id=reply_to if i == 0 else None))
     if len(docs) == 1:
-        await bot.send_document(chat_id, FSInputFile(docs[0].path), reply_to_message_id=reply_to)
+        sent += _as_list(await bot.send_document(chat_id, _src(docs[0]), reply_to_message_id=reply_to))
     elif docs:
         for i in range(0, len(docs), 10):  # hujjatlar albomi (asl sifat)
             chunk = docs[i:i + 10]
             if len(chunk) == 1:
-                await bot.send_document(chat_id, FSInputFile(chunk[0].path))
+                sent += _as_list(await bot.send_document(chat_id, _src(chunk[0])))
             else:
-                await bot.send_media_group(
-                    chat_id, [InputMediaDocument(media=FSInputFile(m.path)) for m in chunk],
+                sent += _as_list(await bot.send_media_group(
+                    chat_id, [InputMediaDocument(media=_src(m)) for m in chunk],
                     reply_to_message_id=reply_to if i == 0 else None,
-                )
+                ))
+    return sent
+
+
+def _as_list(x) -> list:
+    return x if isinstance(x, list) else [x]
+
+
+# Bir xil havola qayta yuborilsa, Telegram'dagi tayyor fayldan darhol yuboramiz
+_cache: dict[str, list[Media]] = {}
+CACHE_MAX = 500
+
+
+def _cached_media(sent: list) -> list[Media]:
+    out = []
+    for msg in sent:
+        if msg.video:
+            v = msg.video
+            out.append(Media(None, "video", v.width, v.height, v.duration, v.file_id))
+        elif msg.photo:
+            out.append(Media(None, "photo", file_id=msg.photo[-1].file_id))
+        elif msg.document:
+            out.append(Media(None, "document", file_id=msg.document.file_id))
+    return out
+
+
+async def deliver(bot: Bot, chat_id: int, url: str, reply_to: int | None) -> None:
+    """Havolani yuklab (yoki keshdan) yuboradi. Xatoda DownloadError chiqaradi."""
+    t0 = time.monotonic()
+    key = await resolve(url)
+    if key in _cache:
+        await send(bot, chat_id, _cache[key], reply_to)
+        log.info("Yuklash %s: keshdan, %.1f s", key, time.monotonic() - t0)
+        return
+    workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
+    try:
+        media = await fetch_with_timeout(key, workdir)
+        t1 = time.monotonic()
+        await bot.send_chat_action(chat_id, "upload_video" if any(m.kind == "video" for m in media) else "upload_document")
+        sent = await send(bot, chat_id, media, reply_to)
+        log.info("Yuklash %s: olish %.1f s, yuborish %.1f s", key, t1 - t0, time.monotonic() - t1)
+        cached = _cached_media(sent)
+        if len(cached) == len(media):
+            if len(_cache) >= CACHE_MAX:
+                _cache.pop(next(iter(_cache)))
+            _cache[key] = cached
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 async def handle(message: Message, bot: Bot) -> None:
@@ -442,18 +495,13 @@ async def handle(message: Message, bot: Bot) -> None:
     try:
         async with _sem:
             for url in urls:
-                workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
                 try:
-                    media = await fetch_with_timeout(url, workdir)
-                    await bot.send_chat_action(message.chat.id, "upload_video")
-                    await send(bot, message.chat.id, media, message.message_id)
+                    await deliver(bot, message.chat.id, url, message.message_id)
                 except DownloadError as e:
                     await message.reply(f"❌ {e}")
                 except Exception:  # noqa: BLE001
                     log.exception("Yuklashda xato: %s", url)
                     await message.reply("❌ Yuklab bo'lmadi.")
-                finally:
-                    shutil.rmtree(workdir, ignore_errors=True)
     finally:
         try:
             await status.delete()
@@ -506,17 +554,13 @@ async def run_tool(arguments: str) -> str:
 
     async def job() -> None:
         async with _sem:
-            workdir = Path(tempfile.mkdtemp(prefix="genty-dl-"))
             try:
-                media = await fetch_with_timeout(urls[0], workdir)
-                await send(ctx.bot, ctx.chat_id, media, None)
+                await deliver(ctx.bot, ctx.chat_id, urls[0], None)
             except DownloadError as e:
                 await ctx.bot.send_message(ctx.chat_id, f"❌ {e}")
             except Exception:  # noqa: BLE001
                 log.exception("Yuklashda xato: %s", urls[0])
                 await ctx.bot.send_message(ctx.chat_id, "❌ Yuklab bo'lmadi.")
-            finally:
-                shutil.rmtree(workdir, ignore_errors=True)
 
     task = asyncio.create_task(job())
     _jobs.add(task)
