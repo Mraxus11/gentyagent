@@ -1,4 +1,4 @@
-"""Havoladan video va rasmlarni yuklab berish: YouTube, Instagram, Pinterest.
+"""Havoladan video va rasmlarni yuklab berish: Instagram, Pinterest.
 
 - Video: yt-dlp (Unlicense, kutubxona sifatida).
 - Rasm/karusel: gallery-dl (GPL-2) — kodini import qilmaymiz, alohida dastur
@@ -30,7 +30,7 @@ PARALLEL = int(os.getenv("DL_PARALLEL", "2"))
 # Rasmlar fayl (document) qilib yuboriladi: Telegram foto sifatida siqib, xiralashtiradi
 PHOTO_AS_FILE = os.getenv("DL_PHOTO_AS_FILE", "true").lower() not in ("0", "false", "no", "off")
 TIMEOUT = float(os.getenv("DL_TIMEOUT", "300"))  # bitta havola uchun umumiy vaqt (soniya)
-# Netscape cookies.txt mazmuni (oddiy matn yoki base64). Instagram/YouTube blok qilsa kerak bo'ladi.
+# Netscape cookies.txt mazmuni (oddiy matn yoki base64). Instagram blok qilsa kerak bo'ladi.
 COOKIES = os.getenv("DL_COOKIES", "")
 
 MAX_BYTES = int(MAX_MB * 1024 * 1024)
@@ -40,7 +40,6 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif", ".gif"
 
 URL_RE = re.compile(
     r"(?:https?://)?(?:[\w-]+\.)*(?:"
-    r"youtube\.com/(?:watch\?|shorts/|live/|embed/)|youtu\.be/|"
     r"(?:instagram\.com|instagr\.am)/(?:[\w.]+/)?(?:p|reel|reels|tv)/|"
     r"pinterest\.[a-z.]+/pin/|pin\.it/"
     r")[^\s<>\"'«»]+",
@@ -108,19 +107,6 @@ def ffmpeg_bin() -> str:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception as e:  # noqa: BLE001
         raise DownloadError("Serverda ffmpeg topilmadi.") from e
-
-
-def deno_bin() -> str | None:
-    """YouTube uchun yt-dlp JS runtime talab qiladi (deno pip paketi)."""
-    path = shutil.which("deno")
-    if path:
-        return path
-    try:
-        import deno
-
-        return deno.find_deno_bin()
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def cookies_file(workdir: Path) -> str | None:
@@ -304,9 +290,6 @@ def _ytdlp_download(url: str, workdir: Path, cookies: str | None) -> list[Path]:
     }
     if cookies:
         opts["cookiefile"] = cookies
-    deno = deno_bin()
-    if deno:
-        opts["js_runtimes"] = {"deno": {"path": deno}}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
         if info is None:
@@ -344,9 +327,7 @@ async def gallery_dl(url: str, workdir: Path, cookies: str | None) -> list[Path]
 
 def friendly(err: str, url: str) -> str:
     e = err.lower()
-    site = "Instagram" if "instagram" in url else "YouTube" if "youtu" in url else "Pinterest"
-    if "sign in to confirm" in e or "not a bot" in e:
-        return "YouTube serverni bot deb blokladi. DL_COOKIES (cookies.txt) qo'shish kerak."
+    site = "Instagram" if "instagr" in url else "Pinterest"
     if any(k in e for k in ("login", "cookies", "401", "403", "rate-limit", "rate limit", "checkpoint")):
         return f"{site} kirishni talab qildi. DL_COOKIES (cookies.txt) qo'shish kerak."
     if "private" in e:
@@ -377,10 +358,9 @@ async def resolve(url: str) -> str:
 async def fetch(url: str, workdir: Path) -> list[Media]:
     url = await resolve(url)
     cookies = cookies_file(workdir)
-    is_yt = "youtu" in url
     is_reel = bool(re.search(r"instagram\.com/(?:[\w.]+/)?(?:reels?|tv)/", url))
-    # YouTube va Reels — avval yt-dlp; post/karusel va Pinterest — avval gallery-dl (rasmlarni ham oladi)
-    order = [ytdlp] if is_yt else [ytdlp, gallery_dl] if is_reel else [gallery_dl, ytdlp]
+    # Reels — avval yt-dlp; post/karusel va Pinterest — avval gallery-dl (rasmlarni ham oladi)
+    order = [ytdlp, gallery_dl] if is_reel else [gallery_dl, ytdlp]
     errors = []
     files: list[Path] = []
     for fn in order:
@@ -490,7 +470,7 @@ TOOLS = [
         "function": {
             "name": "download_media",
             "description": (
-                "YouTube, Instagram (reel/post/karusel) yoki Pinterest (pin.it ham) havolasidagi "
+                "Instagram (reel/post/karusel) yoki Pinterest (pin.it ham) havolasidagi "
                 "video yoki rasmlarni yuklab, foydalanuvchiga fayl qilib yuboradi. Bunday havolalar "
                 "uchun open_page emas, shuni ishlat."
             ),
@@ -504,7 +484,7 @@ TOOLS = [
 ]
 
 PROMPT = (
-    "\n\nYouTube, Instagram yoki Pinterest (pin.it) havolasi berilsa, open_page ishlatma: download_media "
+    "\n\nInstagram yoki Pinterest (pin.it) havolasi berilsa, open_page ishlatma: download_media "
     "bilan yuklab yubor. Vosita fayllarni o'zi alohida yuboradi, sen faqat bir qatorda "
     "\"Yuklab yuboryapman\" de."
 )
@@ -522,7 +502,7 @@ async def run_tool(arguments: str) -> str:
     urls = find_urls(url)
     ctx = channel.current.get(None)
     if not urls or ctx is None:
-        return json.dumps({"error": "YouTube, Instagram yoki Pinterest havolasi kerak"})
+        return json.dumps({"error": "Instagram yoki Pinterest havolasi kerak"})
 
     async def job() -> None:
         async with _sem:
