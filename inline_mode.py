@@ -92,17 +92,26 @@ async def setup(bot: Bot, ask, allowed, incoming_text, owner_id: int | None) -> 
         pass
     if not (ENABLED or GUEST):
         return
-    try:
-        await bot.set_my_settings(
-            supports_inline_queries=ENABLED,
-            inline_query_placeholder=PLACEHOLDER if ENABLED else None,
-            # Har bir tanlangan natija kelishi kerak: javob shu orqali yoziladi
-            inline_feedback_share_denominator=1 if ENABLED else None,
-            supports_guest_queries=GUEST,
-        )
-        log.info("Inline: %s, guest: %s, ruxsat: %s", ENABLED, GUEST, ACCESS)
-    except Exception as e:  # noqa: BLE001
-        log.warning("setMySettings bajarilmadi (BotFather'da /setinline va guest mode'ni yoqing): %s", e)
+    # Alohida chaqiramiz: biri rad etilsa (masalan guest), ikkinchisi baribir yoqilsin
+    if ENABLED:
+        try:
+            await bot.set_my_settings(
+                supports_inline_queries=True,
+                inline_query_placeholder=PLACEHOLDER,
+                # Har bir tanlangan natija kelishi kerak: javob shu orqali yoziladi
+                inline_feedback_share_denominator=1,
+            )
+            log.info("Inline rejim yoqildi (ruxsat: %s)", ACCESS)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Inline rejim yoqilmadi (BotFather: /setinline, /setinlinefeedback): %s", e)
+    if GUEST:
+        try:
+            await bot.set_my_settings(supports_guest_queries=True)
+            log.info("Guest rejim yoqildi")
+        except Exception as e:  # noqa: BLE001
+            # BOT_GUESTCHAT_FRAGMENT_USERNAME_REQUIRED: guest uchun botda Fragment'dan olingan
+            # kolleksion username bo'lishi kerak
+            log.warning("Guest rejim yoqilmadi: %s", e)
 
 
 # ---------- javobni inline xabarga yozish ----------
