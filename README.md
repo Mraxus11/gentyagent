@@ -32,7 +32,26 @@ python bot.py
 4. **Ma'lumotlar bazasi:** loyihada **+ New → Database → PostgreSQL** ni bosing. Keyin bot service'ining Variables bo'limiga `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` qo'shing. Bot jadvalni o'zi yaratadi.
 5. Deploy tugagach, **Logs** da `Bot ishga tushdi` yozuvi chiqadi. Botga Telegram'da `/start` yozing.
 
-Domen yoki port kerak emas (bot polling rejimida ishlaydi).
+Bot polling rejimida ishlaydi. Domen faqat admin panel uchun kerak (pastda).
+
+## Admin panel (veb-dashboard)
+
+Bot bilan bitta xizmatda ishlaydi, alohida server kerak emas.
+
+1. Railway → bot service → **Variables** → `ADMIN_PASSWORD` = kuchli parol (faqat shu yerda turadi, GitHub'da emas).
+2. **Settings → Networking → Generate Domain** ni bosing (port so'rasa `8080`). Railway `PORT` ni o'zi beradi.
+3. Brauzerda `https://<sizning-domen>.up.railway.app/admin` ni oching va parolni kiriting.
+
+Ichida:
+- **Bosh sahifa:** foydalanuvchilar soni, bugun/7 kunda faollar, xabarlar, 14 kunlik grafiklar, bot holati.
+- **Foydalanuvchilar:** qidirish, har birining suhbati va test natijalari, bloklash, tarixni tozalash, shaxsiy xabar yuborish.
+- **Testlar:** kim qaysi testni ishlagan va natijasi, savollarni ko'rish, testni kanalga joylash.
+- **Kanal:** obunachilar, ko'rishlar, top postlar; kanalga post chiqarish (avval o'zingizga ko'rib olish mumkin).
+- **Xabar tarqatish:** hamma foydalanuvchilarga xabar (avval "faqat menga" sinov), jarayon va tarix.
+- **Sozlamalar:** AI modeli, botga qo'shimcha ko'rsatma, texnik ishlar rejimi. Darhol kuchga kiradi.
+
+Statistika `DATABASE_URL` (PostgreSQL) bo'lsa saqlanib qoladi; bo'lmasa bot qayta ishga tushganda nolga tushadi.
+Hisob panel o'rnatilgan kundan boshlanadi (oldingi foydalanuvchilar keyingi xabarida qo'shiladi).
 
 ## Buyruqlar
 
@@ -60,6 +79,8 @@ Domen yoki port kerak emas (bot polling rejimida ishlaydi).
 | `MAX_TOOL_STEPS` | 4 | Bitta javob uchun ko'pi bilan nechta qidiruv |
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
 | `SYSTEM_PROMPT` | — | Bot xarakterini to'liq o'zgartirish |
+| `ADMIN_PASSWORD` | — | Admin panel paroli (bo'sh = panel o'chiq) |
+| `ADMIN_SESSION_HOURS` | 72 | Panelga kirgandan keyin necha soat eslab qoladi |
 
 ## Rasmni tushunish
 

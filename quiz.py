@@ -39,6 +39,8 @@ class Quiz:
 quizzes: dict[str, Quiz] = {}
 active: dict[int, str] = {}  # user_id -> faol test id
 polls: dict[str, tuple[int, str, int]] = {}  # poll_id -> (user_id, quiz_id, savol raqami)
+# Natija bazaga yozilishi uchun (bot.py storage.quiz_add ni ulaydi)
+result_hook = None
 
 
 def _clip(text: str, n: int) -> str:
@@ -107,9 +109,13 @@ async def start(bot: Bot, chat_id: int, user_id: int, title: str, questions: lis
     return qz
 
 
+def score_of(qz: Quiz) -> int:
+    return sum(1 for i, a in qz.answers.items() if a == qz.questions[i]["correct"])
+
+
 def result_markdown(qz: Quiz) -> str:
     total = len(qz.questions)
-    score = sum(1 for i, a in qz.answers.items() if a == qz.questions[i]["correct"])
+    score = score_of(qz)
     pct = round(100 * score / total) if total else 0
     medal = "🏆" if pct >= 90 else "🎉" if pct >= 70 else "👍" if pct >= 50 else "📚"
     lines = [f"## {medal} Natija: {score}/{total} ({pct}%)", "", f"**{qz.title}**", ""]
@@ -135,6 +141,11 @@ def result_keyboard(qz: Quiz, user_id: int) -> InlineKeyboardMarkup:
 
 async def finish(bot: Bot, user_id: int, qz: Quiz) -> None:
     active.pop(user_id, None)
+    if result_hook:
+        try:
+            await result_hook(user_id, qz.title, score_of(qz), len(qz.questions), qz.questions)
+        except Exception:  # noqa: BLE001 — natijani saqlash muhim, lekin testni buzmasin
+            log.exception("Test natijasini saqlab bo'lmadi")
     await formatting.send_rich(bot, qz.chat_id, result_markdown(qz), reply_markup=result_keyboard(qz, user_id))
 
 
@@ -168,20 +179,26 @@ async def on_button(query: CallbackQuery, bot: Bot) -> None:
             await query.answer("Ruxsat yo'q.")
             return
         await query.answer("Kanalga joylanmoqda…")
-        await bot.send_message(channel.CHANNEL_ID, f"📝 {qz.title}\nJavobingizni belgilang 👇")
-        for i, q in enumerate(qz.questions, 1):
-            await bot.send_poll(
-                chat_id=channel.CHANNEL_ID,
-                question=_clip(f"{i}. {q['question']}", 300),
-                options=[InputPollOption(text=o, text_parse_mode=None) for o in q["options"]],
-                type="quiz",
-                is_anonymous=True,  # kanallarda faqat anonim so'rovnoma
-                correct_option_ids=[q["correct"]],
-                explanation=q["explanation"] or None,
-                explanation_parse_mode=None,
-                question_parse_mode=None,
-            )
+        await post_to_channel(bot, qz.title, qz.questions)
         await query.message.answer(f"✅ {len(qz.questions)} ta savol {channel.CHANNEL_ID} kanaliga joylandi.")
+
+
+async def post_to_channel(bot: Bot, title: str, questions: list[dict]) -> None:
+    """Testni kanalga anonim quiz-so'rovnomalar sifatida joylaydi (admin paneldan ham chaqiriladi)."""
+    await bot.send_message(channel.CHANNEL_ID, f"📝 {title}\nJavobingizni belgilang 👇")
+    for i, q in enumerate(questions, 1):
+        await bot.send_poll(
+            chat_id=channel.CHANNEL_ID,
+            question=_clip(f"{i}. {q['question']}", 300),
+            options=[InputPollOption(text=o, text_parse_mode=None) for o in q["options"]],
+            type="quiz",
+            is_anonymous=True,  # kanallarda faqat anonim so'rovnoma
+            correct_option_ids=[q["correct"]],
+            explanation=q.get("explanation") or None,
+            explanation_parse_mode=None,
+            question_parse_mode=None,
+        )
+        await asyncio.sleep(0.5)
 
 
 # --- AI vositasi ---
