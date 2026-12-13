@@ -235,7 +235,8 @@ class MemoryStorage:
         }
 
     async def channel_posts_query(self, channel: str, query: str | None, limit: int,
-                                  before_id: int | None, oldest_first: bool) -> tuple[list[dict], int]:
+                                  before_id: int | None, oldest_first: bool,
+                                  by_views: bool = False) -> tuple[list[dict], int]:
         items = list((self._posts.get(channel.lower()) or {}).values())
         if query:
             q = query.lower()
@@ -243,7 +244,10 @@ class MemoryStorage:
         matched = len(items)
         if before_id:
             items = [p for p in items if p["id"] < before_id]
-        items.sort(key=lambda p: p["id"], reverse=not oldest_first)
+        if by_views:
+            items.sort(key=lambda p: (p["views"] is not None, p["views"] or 0, p["id"]), reverse=True)
+        else:
+            items.sort(key=lambda p: p["id"], reverse=not oldest_first)
         return [_post_out(p) for p in items[:limit]], matched
 
 
@@ -457,7 +461,8 @@ class PostgresStorage:
         }
 
     async def channel_posts_query(self, channel: str, query: str | None, limit: int,
-                                  before_id: int | None, oldest_first: bool) -> tuple[list[dict], int]:
+                                  before_id: int | None, oldest_first: bool,
+                                  by_views: bool = False) -> tuple[list[dict], int]:
         where, args = "channel = $1", [channel.lower()]
         if query:
             args.append(f"%{query}%")
@@ -469,7 +474,7 @@ class PostgresStorage:
         args.append(int(limit))
         rows = await self.pool.fetch(
             f"SELECT post_id AS id, date, text, views, media, url FROM channel_posts WHERE {where} "
-            f"ORDER BY post_id {'ASC' if oldest_first else 'DESC'} LIMIT ${len(args)}", *args,
+            f"ORDER BY {'views DESC NULLS LAST, post_id DESC' if by_views else 'post_id ' + ('ASC' if oldest_first else 'DESC')} LIMIT ${len(args)}", *args,
         )
         return [_post_out(dict(r)) for r in rows], matched
 

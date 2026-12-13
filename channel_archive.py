@@ -57,6 +57,11 @@ TOOLS = [
                     "limit": {"type": "integer", "description": f"Nechta post (1-{MAX_LIMIT}, standart 30)"},
                     "before_id": {"type": "integer", "description": "Shu ID dan eskiroq postlar (varaqlash uchun)"},
                     "oldest_first": {"type": "boolean", "description": "Eng eski postlardan boshlash"},
+                    "sort": {
+                        "type": "string",
+                        "enum": ["newest", "oldest", "views"],
+                        "description": "Tartib: views = eng ko'p ko'rilganlar birinchi (butun arxiv bo'yicha)",
+                    },
                     "post_id": {
                         "type": "integer",
                         "description": "Bitta aniq post raqami: t.me/kanal/78 havolasi berilsa 78 ni yoz",
@@ -212,8 +217,26 @@ async def read_post(key: str, post_id: int) -> dict:
     return {"channel": f"@{username}" if username else channel_ref, "post": {**post, "text": _short(post["text"] or "", 4000)}}
 
 
+def _key() -> str | None:
+    return username or (str(chat_id) if chat_id else None)
+
+
+async def total() -> int:
+    key = _key()
+    return (await storage.channel_posts_meta(key))["count"] if key and storage else 0
+
+
+async def top_posts(n: int = 5) -> list[dict]:
+    """Butun arxiv bo'yicha eng ko'p ko'rilgan postlar."""
+    key = _key()
+    if not key or storage is None:
+        return []
+    posts, _ = await storage.channel_posts_query(key, None, n, None, False, by_views=True)
+    return [p for p in posts if p["views"] is not None]
+
+
 async def read(query: str | None = None, limit: int = 30, before_id: int | None = None,
-               oldest_first: bool = False, post_id: int | None = None) -> dict:
+               oldest_first: bool = False, post_id: int | None = None, sort: str | None = None) -> dict:
     key = username or (str(chat_id) if chat_id else None)
     if not key:
         return {"error": "Kanal ulanmagan (CHANNEL_ID)."}
@@ -228,7 +251,11 @@ async def read(query: str | None = None, limit: int = 30, before_id: int | None 
         except Exception:  # noqa: BLE001
             log.exception("Kanal arxivini yangilab bo'lmadi")
     limit = max(1, min(int(limit or 30), MAX_LIMIT))
-    posts, matched = await storage.channel_posts_query(key, query or None, limit, before_id, bool(oldest_first))
+    by_views = sort == "views"
+    oldest_first = bool(oldest_first) or sort == "oldest"
+    posts, matched = await storage.channel_posts_query(
+        key, query or None, limit, None if by_views else before_id, oldest_first, by_views=by_views
+    )
     chars = 1500 if limit <= 20 else 600 if limit <= 50 else 300
     result = {
         "channel": f"@{username}" if username else channel_ref,
@@ -251,7 +278,7 @@ async def read(query: str | None = None, limit: int = 30, before_id: int | None 
     }
     if _lock.locked() and not meta["count"]:
         result["note"] = "Arxiv hozir yig'ilmoqda, birozdan keyin to'liq bo'ladi."
-    if posts and not oldest_first and len(posts) == limit:
+    if posts and not oldest_first and not by_views and len(posts) == limit:
         result["next_before_id"] = posts[-1]["id"]
     if not posts:
         result["note"] = "Mos post topilmadi."
@@ -263,7 +290,7 @@ async def run_tool(arguments: str) -> str:
         args = json.loads(arguments or "{}")
         post_id = args.get("post_id") or _post_id_from(args.get("channel"))
         result = await read(args.get("query"), args.get("limit", 30), args.get("before_id"),
-                            args.get("oldest_first", False), post_id)
+                            args.get("oldest_first", False), post_id, args.get("sort"))
     except (json.JSONDecodeError, ValueError, TypeError) as e:
         result = {"error": f"Noto'g'ri argument: {e}"}
     except Exception:  # noqa: BLE001

@@ -21,6 +21,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from dotenv import load_dotenv
 
+import channel_archive
 import formatting
 import stats as stats_text
 import tgchannels
@@ -97,8 +98,9 @@ TOOLS = [
         "function": {
             "name": "channel_stats",
             "description": (
-                "Foydalanuvchining kanali statistikasi: obunachilar soni, so'nggi postlar ko'rishlari, "
-                "o'rtacha ko'rish, eng ko'p ko'rilgan postlar."
+                "Kanal bo'yicha umumiy statistika hisoboti (jadval bilan): obunachilar, so'nggi postlar ko'rishlari, "
+                "o'rtacha ko'rish, butun arxiv bo'yicha eng ko'p ko'rilgan postlar. Faqat umumiy statistika "
+                "so'ralganda ishlat; bitta aniq savol uchun read_my_channel yetarli."
             ),
             "parameters": {
                 "type": "object",
@@ -114,8 +116,9 @@ TOOLS = [
 PROMPT = (
     "\n\nFoydalanuvchining o'z Telegram kanali ulangan ({channel}). Post yozish yoki chiqarish so'ralsa, "
     "draft_channel_post vositasi bilan qoralama ko'rsat: u avtomatik chiqmaydi, foydalanuvchi tugmani bosadi. "
-    "Post chiqdi deb hech qachon aytma, faqat qoralama tayyor ekanini ayt. Statistika so'ralsa channel_stats "
-    "dan foydalan va qisqa tahlil hamda maslahat ber."
+    "Post chiqdi deb hech qachon aytma, faqat qoralama tayyor ekanini ayt. channel_stats ni faqat foydalanuvchi "
+    "umumiy statistika/tahlil so'raganda ishlat. Aniq savol (masalan eng ko'p ko'rilgan post) bo'lsa, "
+    "read_my_channel bilan topib, faqat shu savolga qisqa javob ber, statistika jadvali va maslahat qo'shma."
 )
 
 
@@ -187,11 +190,16 @@ async def compute_stats(bot: Bot, posts: int = 20) -> dict:
             result["min_views"] = min(views)
             if result["subscribers"]:
                 result["avg_reach_percent"] = round(100 * result["avg_views"] / result["subscribers"], 1)
-        result["top_posts"] = sorted(
-            ({"url": p["url"], "views": p["views"], "date": p["date"], "text": (p["text"] or "")[:150]} for p in items),
-            key=lambda p: p["views"] or 0,
-            reverse=True,
-        )[:5]
+        # Eng ko'p ko'rilganlar — butun arxivdan (faqat so'nggi postlardan emas)
+        top = await channel_archive.top_posts(5)
+        if top:
+            result["top_posts_scope"] = f"butun kanal ({await channel_archive.total()} ta post)"
+        else:
+            top = sorted(items, key=lambda p: p["views"] or 0, reverse=True)[:5]
+            result["top_posts_scope"] = f"so'nggi {len(items)} ta post"
+        result["top_posts"] = [
+            {"url": p["url"], "views": p["views"], "date": p["date"], "text": (p["text"] or "")[:150]} for p in top
+        ]
         # Grafik uchun: eskidan yangiga
         result["series"] = [{"date": p["date"], "views": p["views"]} for p in reversed(items) if p["views"] is not None]
     else:
@@ -212,8 +220,9 @@ async def stats(posts: int = 20) -> dict:
     if ctx.chat_id == ctx.user_id:
         await stats_text.send(ctx.bot, ctx.chat_id, result)
         result["shown"] = (
-            "Statistika (jadval/grafik) foydalanuvchiga allaqachon ko'rsatildi. Raqamlarni takrorlama, "
-            "faqat qisqa tahlil va 2-3 ta amaliy maslahat ber."
+            "Statistika (jadval) foydalanuvchiga allaqachon ko'rsatildi. Raqamlarni va jadvalni takrorlama. "
+            "Agar foydalanuvchi tahlil yoki maslahat so'ragan bo'lsa, 2-3 jumlada ber; aks holda bir jumla "
+            "bilan yakunla yoki umuman qo'shimcha yozma."
         )
     result.pop("series", None)
     return result

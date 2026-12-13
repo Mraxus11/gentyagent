@@ -50,7 +50,8 @@ def stats_markdown(result: dict) -> str:
         lines += ["", f"**So'nggi {len(series)} post ko'rishlari** ({dates[0]} — {dates[-1]}):", f"`{spark}`"]
     top = (result.get("top_posts") or [])[:5]
     if top:
-        lines += ["", "**🏆 Top postlar:**"]
+        scope = result.get("top_posts_scope")
+        lines += ["", f"**🏆 Top postlar{f' ({scope})' if scope else ''}:**"]
         for i, p in enumerate(top, 1):
             title = (p.get("text") or "").replace("\n", " ").strip()[:50] or "post"
             lines.append(f"{i}. [{title}]({p['url']}) — 👁 {_num(p.get('views'))}")
