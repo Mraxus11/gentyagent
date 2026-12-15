@@ -329,6 +329,56 @@ async def gallery_dl(url: str, workdir: Path, cookies: str | None) -> list[Path]
     return files
 
 
+async def instagram_embed(url: str, workdir: Path, cookies: str | None) -> list[Path]:
+    """Login'siz zaxira: ochiq postning embed sahifasidan asl rasm/video havolalarini oladi."""
+    m = re.search(r"instagram\.com/(?:[\w.]+/)?(?:p|reel|reels|tv)/([\w-]+)", url)
+    if not m:
+        raise RuntimeError("embed: shortcode topilmadi")
+    import httpx
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    out = workdir / "embed"
+    out.mkdir()
+    async with httpx.AsyncClient(follow_redirects=True, timeout=30, headers=headers) as client:
+        r = await client.get(f"https://www.instagram.com/p/{m.group(1)}/embed/captioned/")
+        html = r.text
+        # JSON ichidagi havolalar qochirilgan (\/, \u0026) bo'ladi
+        text = html
+        for _ in range(3):  # JSON ichidagi JSON: ikki marta qochirilgan bo'lishi mumkin
+            text = (text.replace("\\\\", "\\").replace("\\/", "/")
+                    .replace("\\u0026", "&").replace('\\"', '"'))
+        videos = re.findall(r'"video_url"\s*:\s*"(https://[^"]+)"', text)
+        images = re.findall(r'"display_url"\s*:\s*"(https://[^"]+)"', text)
+        if not images and not videos:
+            img = re.search(r'class="EmbeddedMediaImage"[^>]*src="([^"]+)"', html)
+            if img:
+                images = [img.group(1).replace("&amp;", "&")]
+        # Karuselda har element uchun display_url bor; video elementlarda video_url ni afzal ko'ramiz
+        if videos and "edge_sidecar_to_children" not in text:
+            urls = list(dict.fromkeys(videos))  # bitta video: display_url — faqat muqova
+        else:
+            urls = list(dict.fromkeys(videos + images))
+        if not urls:
+            raise RuntimeError(f"embed: media topilmadi (HTTP {r.status_code})")
+        files = []
+        for i, u in enumerate(urls[:20]):
+            resp = await client.get(u)
+            if resp.status_code != 200:
+                continue
+            ctype = resp.headers.get("content-type", "")
+            ext = ".mp4" if "video" in ctype or ".mp4" in u else ".jpg"
+            path = out / f"{i:02d}{ext}"
+            path.write_bytes(resp.content)
+            files.append(path)
+    if not files:
+        raise RuntimeError("embed: fayllarni yuklab bo'lmadi")
+    return files
+
+
 def friendly(err: str, url: str) -> str:
     e = err.lower()
     site = "Instagram" if "instagr" in url else "Pinterest"
@@ -383,6 +433,9 @@ async def fetch(url: str, workdir: Path) -> list[Media]:
     # Post/karusel va Pinterest: gallery-dl birinchi (rasmlarni ham oladi), bo'lmasa yt-dlp.
     video_url = re.search(r"instagram\.com/(?:[\w.]+/)?(?:reel|reels|tv)/", url, re.I)
     order = [ytdlp, gallery_dl] if video_url else [gallery_dl, ytdlp]
+    if "instagr" in url:
+        # gallery-dl login'siz 401 qaytarsa, embed sahifasidan olamiz (rasmli postlar uchun)
+        order.insert(order.index(gallery_dl) + 1, instagram_embed)
     errors = []
     files: list[Path] = []
     for fn in order:
