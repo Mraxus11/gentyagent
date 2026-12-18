@@ -287,6 +287,8 @@ async def ask_ai(
             + quiz.TOOLS
         )
 
+    called: set[str] = set()
+    quiz_nudged = False
     for step in range(MAX_TOOL_STEPS + 1):
         last_step = step == MAX_TOOL_STEPS
         content, calls, finish, reasoning = await _complete(
@@ -307,6 +309,7 @@ async def ask_ai(
             messages.append(assistant)
             if drafter:
                 await drafter.status([c["function"]["name"] for c in calls])
+            called.update(c["function"]["name"] for c in calls)
             messages.extend(await _run_calls(calls))
             continue
 
@@ -318,9 +321,20 @@ async def ask_ai(
                 messages.append({"role": "assistant", "content": dsml.strip_markup(content), "tool_calls": calls})
                 if drafter:
                     await drafter.status([c["function"]["name"] for c in calls])
+                called.update(c["function"]["name"] for c in calls)
                 messages.extend(await _run_calls(calls))
                 continue
             content = dsml.strip_markup(content)
+
+        # Test so'ralgan (masalan "10 soniyalik qil"), lekin model create_quiz ni chaqirmay "qildim" degan
+        # bo'lsa: bir marta eslatib, vositani chaqirishga majburlaymiz.
+        if (not inline and not quiz_nudged and not last_step and "create_quiz" not in called
+                and quiz.wants_quiz(_current_user_text())):
+            quiz_nudged = True
+            log.warning("Test so'raldi, lekin create_quiz chaqirilmadi: qayta so'ralmoqda")
+            messages.append({"role": "assistant", "content": content or ""})
+            messages.append({"role": "user", "content": "[Tizim eslatmasi] " + quiz.NUDGE})
+            continue
 
         text = content.strip()
         if finish == "length":
@@ -330,6 +344,11 @@ async def ask_ai(
         return text or "Kechirasiz, javobni tayyorlab bo'lmadi. Savolni boshqacha yozib ko'ring."
 
     return "Kechirasiz, javobni tayyorlab bo'lmadi. Savolni boshqacha yozib ko'ring."
+
+
+def _current_user_text() -> str:
+    ctx = channel.current.get()
+    return ctx.user_text if ctx else ""
 
 
 async def keep_typing(bot: Bot, chat_id: int, stop: asyncio.Event) -> None:
@@ -440,7 +459,8 @@ async def handle_turn(
     user_id = message.from_user.id
     if groups.is_group(message):
         return await group_turn(message, bot, api_content, model)
-    channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=user_id))
+    channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=user_id,
+                                            user_text=stored_text or ""))
     async with user_locks[user_id]:  # bir foydalanuvchining xabarlari navbat bilan
         history = await storage.get(user_id)
         history.append({"role": "user", "content": api_content})
@@ -493,7 +513,8 @@ GROUP_PROMPT = (
 
 async def group_turn(message: Message, bot: Bot, api_content, model: str | None = None) -> None:
     """Guruhda chaqirilganda: tarix saqlanmaydi, o'rniga guruhning oxirgi xabarlari beriladi."""
-    channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=message.from_user.id))
+    channel.current.set(channel.TurnContext(bot=bot, chat_id=message.chat.id, user_id=message.from_user.id,
+                                            user_text=message.text or message.caption or ""))
     ctx = groups.context(message.chat.id)
     prefix = f"[Guruh: {message.chat.title or ''}]\n"
     if ctx:

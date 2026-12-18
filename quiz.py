@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 
@@ -38,6 +39,7 @@ class Quiz:
 
 quizzes: dict[str, Quiz] = {}
 active: dict[int, str] = {}  # user_id -> faol test id
+last: dict[int, str] = {}  # user_id -> oxirgi boshlangan test id (qayta vaqt bilan boshlash uchun)
 polls: dict[str, tuple[int, str, int]] = {}  # poll_id -> (user_id, quiz_id, savol raqami)
 # Natija bazaga yozilishi uchun (bot.py storage.quiz_add ni ulaydi)
 result_hook = None
@@ -46,6 +48,49 @@ result_hook = None
 def _clip(text: str, n: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+MIN_SECONDS, MAX_SECONDS = 5, 600
+
+# Birlik so'z boshi bo'lsa yetarli ("soniyalik", "sekunddan"); yolg'iz "s" esa faqat alohida ("30s")
+_SEC_RE = re.compile(r"(\d{1,4})\s*-?\s*(?:(?:soniya|sekund|sek|секунд|сек|second|sec)|s(?!\w))", re.I)
+_MIN_RE = re.compile(r"(\d{1,3})\s*-?\s*(?:daqiqa|minut|мин|minute|min)", re.I)
+_QUIZ_WORDS = re.compile(r"test|viktorina|savol|quiz|тест|викторин", re.I)
+
+
+def parse_seconds(text: str | None) -> int | None:
+    """Foydalanuvchi matnidan har savolga vaqtni topadi: "10 soniyalik", "15 sek", "1 daqiqa"."""
+    text = text or ""
+    if m := _SEC_RE.search(text):
+        sec = int(m.group(1))
+    elif m := _MIN_RE.search(text):
+        sec = int(m.group(1)) * 60
+    else:
+        return None
+    return max(MIN_SECONDS, min(sec, MAX_SECONDS)) if sec else None
+
+
+def _to_seconds(value) -> int | None:
+    """AI bergan seconds_per_question: son yoki "10" kabi matn bo'lishi mumkin."""
+    if isinstance(value, str):
+        value = value.strip()
+        value = int(value) if value.isdigit() else parse_seconds(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return max(MIN_SECONDS, min(int(value), MAX_SECONDS))
+    return None
+
+
+def wants_quiz(text: str | None) -> bool:
+    """Xabar vaqtli test so'rayaptimi (model vositani chaqirmay "qildim" deb qo'ymasligi uchun)."""
+    return bool(text) and parse_seconds(text) is not None and bool(_QUIZ_WORDS.search(text))
+
+
+NUDGE = (
+    "Foydalanuvchi test so'radi (har savolga vaqt bilan), lekin sen create_quiz vositasini chaqirmading, "
+    "shuning uchun hech qanday test yuborilmadi. Hozir create_quiz ni chaqir: oldingi testni vaqt bilan qayta "
+    "boshlash so'ralsa reuse_last=true va seconds_per_question bilan, yangi test bo'lsa savollar bilan. "
+    "Vositani chaqirmasdan test tayyor dema."
+)
 
 
 def normalize(raw: list) -> list[dict]:
@@ -103,6 +148,7 @@ async def start(bot: Bot, chat_id: int, user_id: int, title: str, questions: lis
     qz = Quiz(uuid.uuid4().hex[:10], _clip(title or "Test", 80), questions, chat_id, open_period)
     quizzes[qz.id] = qz
     active[user_id] = qz.id
+    last[user_id] = qz.id
     timer = f" Har savolga {open_period} soniya." if open_period else ""
     await bot.send_message(chat_id, f"📝 {qz.title}\n{len(questions)} ta savol.{timer} Omad! 🍀")
     await send_question(bot, user_id, qz)
@@ -212,7 +258,11 @@ TOOLS = [
                 "Test (viktorina) yaratadi va foydalanuvchiga Telegram quiz-so'rovnomalari sifatida birma-bir "
                 "yuboradi; oxirida natija chiqadi. Foydalanuvchi test, viktorina, savol-javob, bilimini sinash "
                 "so'rasa chaqir. Savollarni o'zing tuz: aniq, bitta to'g'ri javobli, foydalanuvchi tilida. "
-                "Agar foydalanuvchi soni aytmasa 5 ta savol. Variantlar 3-4 ta, har biri 100 belgidan qisqa."
+                "Agar foydalanuvchi soni aytmasa 5 ta savol. Variantlar 3-4 ta, har biri 100 belgidan qisqa. "
+                "Foydalanuvchi vaqt aytsa (masalan '10 soniyalik', 'har savolga 15 sekund'), ALBATTA "
+                "seconds_per_question ga yoz. Oldingi testni o'zgartirish so'ralsa (masalan 'shu testni 10 "
+                "soniyalik qil'), vositani qayta chaqir: reuse_last=true va seconds_per_question. Vositani "
+                "chaqirmasdan hech qachon 'test tayyor' yoki 'qildim' dema: chaqirilmasa, test yuborilmaydi."
             ),
             "parameters": {
                 "type": "object",
@@ -233,10 +283,15 @@ TOOLS = [
                     },
                     "seconds_per_question": {
                         "type": "integer",
-                        "description": "Ixtiyoriy: har savolga vaqt (soniya), faqat foydalanuvchi so'rasa",
+                        "description": "Har savolga vaqt, soniyada (5-600). Foydalanuvchi vaqt aytsa majburiy",
+                    },
+                    "reuse_last": {
+                        "type": "boolean",
+                        "description": "true: foydalanuvchining oxirgi testini (o'sha savollar bilan) qayta boshlaydi; "
+                                       "bunda questions bo'sh bo'lishi mumkin",
                     },
                 },
-                "required": ["title", "questions"],
+                "required": ["title"],
             },
         },
     }
@@ -251,16 +306,24 @@ async def run_tool(arguments: str) -> str:
         args = json.loads(arguments or "{}")
     except json.JSONDecodeError as e:
         return json.dumps({"error": f"Noto'g'ri JSON: {e}"})
+    title = args.get("title") or "Test"
     questions = normalize(args.get("questions") or [])
+    prev = quizzes.get(last.get(ctx.user_id, ""))
+    if (args.get("reuse_last") or not questions) and prev is not None:
+        questions = prev.questions
+        if not args.get("title"):
+            title = prev.title
     if not questions:
         return json.dumps({"error": "Yaroqli savol yo'q: har savolda 2+ har xil variant va to'g'ri 'correct' indeks bo'lsin."},
                           ensure_ascii=False)
-    sec = args.get("seconds_per_question")
-    open_period = max(5, min(int(sec), 600)) if isinstance(sec, (int, float)) and sec else None
-    await start(ctx.bot, ctx.chat_id, ctx.user_id, args.get("title") or "Test", questions, open_period)
+    # Model vaqtni ba'zan tushirib qoldiradi: unda foydalanuvchi xabaridan olamiz
+    open_period = _to_seconds(args.get("seconds_per_question")) or parse_seconds(ctx.user_text)
+    await start(ctx.bot, ctx.chat_id, ctx.user_id, title, questions, open_period)
     return json.dumps({
         "started": True,
         "questions": len(questions),
+        "seconds_per_question": open_period,
         "note": "Test boshlandi, birinchi savol yuborildi. Javobda savollar va javoblarni TAKRORLAMA; "
-                "faqat bir gap bilan omad tila.",
+                "faqat bir gap bilan omad tila."
+                + ("" if open_period else " Vaqt chegarasi YO'Q: vaqt haqida hech narsa va'da qilma."),
     }, ensure_ascii=False)
