@@ -45,6 +45,7 @@ class TurnContext:
     chat_id: int
     user_id: int
     user_text: str = ""  # foydalanuvchining joriy xabari (vositalar undan qo'shimcha ma'lumot oladi)
+    quiet: bool = False  # vosita o'zi javob yuborgan bo'lsa (masalan test boshlandi), AI matni yuborilmaydi
 
 
 # Joriy suhbat (vositalar qoralamani kimga ko'rsatishni bilishi uchun)

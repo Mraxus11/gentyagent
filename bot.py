@@ -445,6 +445,7 @@ async def cmd_reset(message: Message) -> None:
     if not is_allowed(message):
         return
     await storage.clear(message.from_user.id)
+    quiz.stop(message.from_user.id)  # ochiq test ham to'xtaydi
     await message.answer("Suhbat tozalandi. Yangidan boshlaymiz!")
 
 
@@ -500,6 +501,9 @@ async def handle_turn(
         await storage.add(user_id, "assistant", answer)
 
     # Foydalanuvchi iqtibos/javob bilan yozgan bo'lsa, javobimiz ham shu xabarga bog'lanadi
+    turn = channel.current.get()
+    if turn is not None and turn.quiet:
+        return  # test o'zi xabar yubordi; AI ning "boshlandi, omad" matni takror va savoldan keyin chiqadi
     reply_to = message.message_id if (getattr(message, "quote", None) or getattr(message, "reply_to_message", None)) else None
     await formatting.send_rich(bot, message.chat.id, answer, reply_to=reply_to)
 
