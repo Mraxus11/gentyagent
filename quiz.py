@@ -84,11 +84,28 @@ def _to_seconds(value) -> int | None:
     return None
 
 
+_TIME_WORDS = re.compile(r"vaqt|soniya|sekund|daqiqa|minut|taymer|timer|секунд|время|таймер", re.I)
+DEFAULT_SECONDS = 30
+
+
+def choose_seconds(ai_value, user_text: str | None) -> int | None:
+    """Vaqtni faqat foydalanuvchi joriy xabarida so'ragan bo'lsa qo'yamiz.
+
+    Model vaqtni ba'zan tushirib qoldiradi (unda xabardagi sondan olamiz), ba'zan esa oldingi suhbatdan
+    o'zicha qo'shib yuboradi (xabarda vaqt haqida gap bo'lmasa, e'tiborsiz qoldiramiz).
+    """
+    if (sec := parse_seconds(user_text)) is not None:
+        return sec
+    if user_text and _TIME_WORDS.search(user_text):  # "vaqtli qilib ber": son aytilmagan
+        return _to_seconds(ai_value) or DEFAULT_SECONDS
+    return None
+
+
 def wants_quiz(text: str | None) -> bool:
     """Xabar vaqtli test so'rayaptimi (model vositani chaqirmay "qildim" deb qo'ymasligi uchun)."""
     if not text or not _QUIZ_WORDS.search(text):
         return False
-    return parse_seconds(text) is not None or bool(_AGAIN_RE.search(text))
+    return parse_seconds(text) is not None or bool(_AGAIN_RE.search(text) or _TIME_WORDS.search(text))
 
 
 NUDGE = (
@@ -327,7 +344,7 @@ TOOLS = [
                     },
                     "seconds_per_question": {
                         "type": "integer",
-                        "description": "Har savolga vaqt, soniyada (5-600). Foydalanuvchi vaqt aytsa majburiy",
+                        "description": "Har savolga vaqt, soniyada (5-600). Faqat foydalanuvchi SHU xabarida vaqt so'rasa; aks holda berma",
                     },
                     "reuse_last": {
                         "type": "boolean",
@@ -384,8 +401,7 @@ async def run_tool(arguments: str) -> str:
     if not questions:
         return json.dumps({"error": "Yaroqli savol yo'q: har savolda 2+ har xil variant va to'g'ri 'correct' indeks bo'lsin."},
                           ensure_ascii=False)
-    # Model vaqtni ba'zan tushirib qoldiradi: unda foydalanuvchi xabaridan olamiz
-    open_period = _to_seconds(args.get("seconds_per_question")) or parse_seconds(ctx.user_text)
+    open_period = choose_seconds(args.get("seconds_per_question"), ctx.user_text)
     note = f" (so'ralgan {raw_count} ta emas: bir testda ko'pi bilan {MAX_QUESTIONS} ta.)" if raw_count > MAX_QUESTIONS else ""
     await start(ctx.bot, ctx.chat_id, ctx.user_id, title, questions, open_period, note)
     ctx.quiet = True  # bot o'zi "📝 Test ... Omad" deb yozdi; AI javobi chatga yuborilmaydi
