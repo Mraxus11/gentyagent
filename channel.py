@@ -44,6 +44,7 @@ class TurnContext:
     bot: Bot
     chat_id: int
     user_id: int
+    user_text: str = ""  # foydalanuvchining joriy xabari (vositalar undan qo'shimcha ma'lumot oladi)
 
 
 # Joriy suhbat (vositalar qoralamani kimga ko'rsatishni bilishi uchun)
