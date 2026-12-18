@@ -98,6 +98,7 @@ async def setup(storage, bot: Bot) -> None:
     settings.update(await storage.settings_all())
     blocked.update(await storage.blocked_ids())
     quiz.result_hook = storage.quiz_add
+    quiz.store = storage  # oxirgi test bazada saqlanadi (deploydan keyin ham qayta boshlash uchun)
     if not ENABLED:
         log.info("Admin panel o'chiq (ADMIN_PASSWORD o'rnatilmagan)")
         return
