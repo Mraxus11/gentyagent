@@ -42,8 +42,10 @@ quizzes: dict[str, Quiz] = {}
 active: dict[int, str] = {}  # user_id -> faol test id
 last: dict[int, str] = {}  # user_id -> oxirgi boshlangan test id (qayta vaqt bilan boshlash uchun)
 polls: dict[str, tuple[int, str, int]] = {}  # poll_id -> (user_id, quiz_id, savol raqami)
-# Natija bazaga yozilishi uchun (bot.py storage.quiz_add ni ulaydi)
+# Natija bazaga yozilishi uchun (admin.setup storage.quiz_add ni ulaydi)
 result_hook = None
+# Saqlash ombori (admin.setup ulaydi): oxirgi test settings jadvalida "last_quiz:<user_id>" kaliti bilan
+store = None
 
 
 def _clip(text: str, n: int) -> str:
@@ -178,6 +180,12 @@ async def start(bot: Bot, chat_id: int, user_id: int, title: str, questions: lis
     quizzes[qz.id] = qz
     active[user_id] = qz.id
     last[user_id] = qz.id
+    if store is not None:
+        try:
+            await store.setting_set(f"last_quiz:{user_id}", json.dumps(
+                {"title": qz.title, "questions": questions, "open_period": open_period}, ensure_ascii=False))
+        except Exception:  # noqa: BLE001 — saqlanmasa ham test davom etsin
+            log.exception("Oxirgi testni saqlab bo'lmadi")
     timer = f" Har savolga {open_period} soniya." if open_period else ""
     await bot.send_message(chat_id, f"📝 {qz.title}\n{len(questions)} ta savol.{timer}{note} Omad! 🍀")
     await send_question(bot, user_id, qz)
@@ -334,6 +342,25 @@ TOOLS = [
 ]
 
 
+async def load_last(user_id: int) -> dict | None:
+    """Foydalanuvchining oxirgi testi: avval xotiradan, bo'lmasa (bot qayta ishga tushgan) bazadan."""
+    qz = quizzes.get(last.get(user_id, ""))
+    if qz is not None:
+        return {"title": qz.title, "questions": qz.questions, "open_period": qz.open_period}
+    if store is None:
+        return None
+    try:
+        raw = (await store.settings_all()).get(f"last_quiz:{user_id}")
+        data = json.loads(raw) if raw else None
+    except Exception:  # noqa: BLE001
+        log.exception("Oxirgi testni o'qib bo'lmadi")
+        return None
+    if not data or not normalize(data.get("questions") or []):
+        return None
+    return {"title": data.get("title") or "Test", "questions": normalize(data["questions"]),
+            "open_period": data.get("open_period")}
+
+
 async def run_tool(arguments: str) -> str:
     ctx = channel.current.get()
     if ctx is None:
@@ -345,11 +372,15 @@ async def run_tool(arguments: str) -> str:
     title = args.get("title") or "Test"
     raw_count = len(args.get("questions") or [])
     questions = normalize(args.get("questions") or [])
-    prev = quizzes.get(last.get(ctx.user_id, ""))
-    if (args.get("reuse_last") or not questions) and prev is not None:
-        questions = prev.questions
-        if not args.get("title"):
-            title = prev.title
+    if args.get("reuse_last") or not questions:
+        prev = await load_last(ctx.user_id)
+        if prev is not None:
+            questions = prev["questions"]
+            if not args.get("title"):
+                title = prev["title"]
+        elif args.get("reuse_last"):
+            return json.dumps({"error": "Oldingi test topilmadi. Yangi savollar o'ylab topma: foydalanuvchiga oldingi "
+                                        "test saqlanmaganini ayt va yangi test kerakmi, so'ra."}, ensure_ascii=False)
     if not questions:
         return json.dumps({"error": "Yaroqli savol yo'q: har savolda 2+ har xil variant va to'g'ri 'correct' indeks bo'lsin."},
                           ensure_ascii=False)
