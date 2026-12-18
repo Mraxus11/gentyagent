@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -55,6 +56,7 @@ MIN_SECONDS, MAX_SECONDS = 5, 600
 # Birlik so'z boshi bo'lsa yetarli ("soniyalik", "sekunddan"); yolg'iz "s" esa faqat alohida ("30s")
 _SEC_RE = re.compile(r"(\d{1,4})\s*-?\s*(?:(?:soniya|sekund|sek|секунд|сек|second|sec)|s(?!\w))", re.I)
 _MIN_RE = re.compile(r"(\d{1,3})\s*-?\s*(?:daqiqa|minut|мин|minute|min)", re.I)
+_AGAIN_RE = re.compile(r"qayta|yana bir|takror|boshqatdan|qaytadan|заново|снова|again", re.I)
 _QUIZ_WORDS = re.compile(r"test|viktorina|savol|quiz|тест|викторин", re.I)
 
 
@@ -82,11 +84,13 @@ def _to_seconds(value) -> int | None:
 
 def wants_quiz(text: str | None) -> bool:
     """Xabar vaqtli test so'rayaptimi (model vositani chaqirmay "qildim" deb qo'ymasligi uchun)."""
-    return bool(text) and parse_seconds(text) is not None and bool(_QUIZ_WORDS.search(text))
+    if not text or not _QUIZ_WORDS.search(text):
+        return False
+    return parse_seconds(text) is not None or bool(_AGAIN_RE.search(text))
 
 
 NUDGE = (
-    "Foydalanuvchi test so'radi (har savolga vaqt bilan), lekin sen create_quiz vositasini chaqirmading, "
+    "Foydalanuvchi test so'radi (yoki testni qayta/vaqt bilan yuborishni), lekin sen create_quiz vositasini chaqirmading, "
     "shuning uchun hech qanday test yuborilmadi. Hozir create_quiz ni chaqir: oldingi testni vaqt bilan qayta "
     "boshlash so'ralsa reuse_last=true va seconds_per_question bilan, yangi test bo'lsa savollar bilan. "
     "Vositani chaqirmasdan test tayyor dema."
@@ -143,14 +147,39 @@ async def _advance(bot: Bot, user_id: int, qz: Quiz) -> None:
         await finish(bot, user_id, qz)
 
 
+def shuffled(questions: list[dict]) -> list[dict]:
+    """Variantlarni aralashtiradi: AI to'g'ri javobni ko'pincha bir joyga (1- yoki 2-variant) qo'yadi."""
+    out = []
+    for q in questions:
+        order = list(range(len(q["options"])))
+        random.shuffle(order)
+        out.append(dict(q, options=[q["options"][i] for i in order], correct=order.index(q["correct"])))
+    return out
+
+
+_COUNT_RE = re.compile(r"\b\d+\s*(?:ta\s*)?(savol|test|question)\w*", re.I)
+
+
+def fix_title(title: str, count: int) -> str:
+    """Sarlavhadagi savol sonini haqiqiysiga moslaydi ("200 savol" -> "20 savol")."""
+    return _COUNT_RE.sub(lambda m: f"{count} {m.group(1)}", title)
+
+
+def stop(user_id: int) -> None:
+    """Foydalanuvchining ochiq testini to'xtatadi (keyingi savollar va vaqt hisoblagichi ishlamaydi)."""
+    active.pop(user_id, None)
+
+
 async def start(bot: Bot, chat_id: int, user_id: int, title: str, questions: list[dict],
-                open_period: int | None = None) -> Quiz:
-    qz = Quiz(uuid.uuid4().hex[:10], _clip(title or "Test", 80), questions, chat_id, open_period)
+                open_period: int | None = None, note: str = "") -> Quiz:
+    questions = shuffled(questions)  # har safar (qayta ishlashda ham) yangi tartib
+    qz = Quiz(uuid.uuid4().hex[:10], _clip(fix_title(title or "Test", len(questions)), 80), questions, chat_id,
+              open_period)
     quizzes[qz.id] = qz
     active[user_id] = qz.id
     last[user_id] = qz.id
     timer = f" Har savolga {open_period} soniya." if open_period else ""
-    await bot.send_message(chat_id, f"📝 {qz.title}\n{len(questions)} ta savol.{timer} Omad! 🍀")
+    await bot.send_message(chat_id, f"📝 {qz.title}\n{len(questions)} ta savol.{timer}{note} Omad! 🍀")
     await send_question(bot, user_id, qz)
     return qz
 
@@ -232,7 +261,7 @@ async def on_button(query: CallbackQuery, bot: Bot) -> None:
 async def post_to_channel(bot: Bot, title: str, questions: list[dict]) -> None:
     """Testni kanalga anonim quiz-so'rovnomalar sifatida joylaydi (admin paneldan ham chaqiriladi)."""
     await bot.send_message(channel.CHANNEL_ID, f"📝 {title}\nJavobingizni belgilang 👇")
-    for i, q in enumerate(questions, 1):
+    for i, q in enumerate(shuffled(questions), 1):
         await bot.send_poll(
             chat_id=channel.CHANNEL_ID,
             question=_clip(f"{i}. {q['question']}", 300),
@@ -258,7 +287,14 @@ TOOLS = [
                 "Test (viktorina) yaratadi va foydalanuvchiga Telegram quiz-so'rovnomalari sifatida birma-bir "
                 "yuboradi; oxirida natija chiqadi. Foydalanuvchi test, viktorina, savol-javob, bilimini sinash "
                 "so'rasa chaqir. Savollarni o'zing tuz: aniq, bitta to'g'ri javobli, foydalanuvchi tilida. "
-                "Agar foydalanuvchi soni aytmasa 5 ta savol. Variantlar 3-4 ta, har biri 100 belgidan qisqa. "
+                "Agar foydalanuvchi soni aytmasa 5 ta savol (ko'pi bilan 20). Variantlar 3-4 ta, har biri 100 "
+                "belgidan qisqa. Sifat: har savolda faqat BITTA shubhasiz to'g'ri javob bo'lsin; bahsli faktlarni "
+                "(masalan eng uzun daryo) va bir nechta variant to'g'ri bo'lishi mumkin bo'lgan savollarni "
+                "(masalan ikki qit'adagi davlat: Turkiya, Misr, Rossiya...) berma yoki savolni aniqlashtir; "
+                "to'g'ri javob variantlar ichida bo'lsin (chegaradagi joy bo'lsa, ikkala davlat ham to'g'ri "
+                "hisoblanadigan qilib yoz). Noto'g'ri variantlar ishonarli va shu mavzudan bo'lsin, bema'ni "
+                "emas. Qiyinlik so'ralgan darajaga mos bo'lsin (aytilmasa o'rtacha). Variantlar tartibini bot "
+                "o'zi aralashtiradi. "
                 "Foydalanuvchi vaqt aytsa (masalan '10 soniyalik', 'har savolga 15 sekund'), ALBATTA "
                 "seconds_per_question ga yoz. Oldingi testni o'zgartirish so'ralsa (masalan 'shu testni 10 "
                 "soniyalik qil'), vositani qayta chaqir: reuse_last=true va seconds_per_question. Vositani "
@@ -307,6 +343,7 @@ async def run_tool(arguments: str) -> str:
     except json.JSONDecodeError as e:
         return json.dumps({"error": f"Noto'g'ri JSON: {e}"})
     title = args.get("title") or "Test"
+    raw_count = len(args.get("questions") or [])
     questions = normalize(args.get("questions") or [])
     prev = quizzes.get(last.get(ctx.user_id, ""))
     if (args.get("reuse_last") or not questions) and prev is not None:
@@ -318,12 +355,16 @@ async def run_tool(arguments: str) -> str:
                           ensure_ascii=False)
     # Model vaqtni ba'zan tushirib qoldiradi: unda foydalanuvchi xabaridan olamiz
     open_period = _to_seconds(args.get("seconds_per_question")) or parse_seconds(ctx.user_text)
-    await start(ctx.bot, ctx.chat_id, ctx.user_id, title, questions, open_period)
+    note = f" (so'ralgan {raw_count} ta emas: bir testda ko'pi bilan {MAX_QUESTIONS} ta.)" if raw_count > MAX_QUESTIONS else ""
+    await start(ctx.bot, ctx.chat_id, ctx.user_id, title, questions, open_period, note)
+    ctx.quiet = True  # bot o'zi "📝 Test ... Omad" deb yozdi; AI javobi chatga yuborilmaydi
     return json.dumps({
+        **({"note_limit": f"{raw_count} ta savoldan faqat {MAX_QUESTIONS} tasi olindi (Telegram cheklovi)"}
+           if raw_count > MAX_QUESTIONS else {}),
         "started": True,
         "questions": len(questions),
         "seconds_per_question": open_period,
-        "note": "Test boshlandi, birinchi savol yuborildi. Javobda savollar va javoblarni TAKRORLAMA; "
-                "faqat bir gap bilan omad tila."
+        "note": "Test boshlandi, birinchi savol va kirish xabari yuborildi. Savollar va javoblarni TAKRORLAMA; "
+                "faqat qisqa bir gap yoz (u chatga chiqmaydi, faqat tarixda qoladi)."
                 + ("" if open_period else " Vaqt chegarasi YO'Q: vaqt haqida hech narsa va'da qilma."),
     }, ensure_ascii=False)
