@@ -16,6 +16,8 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
+import cube
+import focus
 import planner
 import webapp
 from planner import REASONS, STATUS, TZ, Plan
@@ -157,6 +159,14 @@ def morning(plan: Plan) -> tuple[str, InlineKeyboardMarkup]:
     habits = plan.habits_left()
     if habits:
         text += "\n\nOdatlar: " + ", ".join(str(h.get("name")) for h in habits)
+    state = cube.of(plan.items)
+    if not state.get("off"):
+        step = cube.current(state)
+        if not cube.count(state, plan.day, "w"):
+            text += "\n\n🧊 Ish oldidan 2 daqiqa kubik bilan qizib oling."
+            markup = InlineKeyboardMarkup(inline_keyboard=[[focus.button("🧊 Qizib oldim", "w", plan.day)], *markup.inline_keyboard])
+        if step:
+            text += f"\n🧊 Kubik bosqichi, {cube.step_text(*step)}"
     return f"{head}\n\n{text}", markup
 
 
@@ -190,6 +200,8 @@ def evening(plan: Plan) -> tuple[str, InlineKeyboardMarkup] | None:
         lines += ["", "Qolganlarini ham qildingizmi? Qilmagan bo'lsangiz, hech gap emas, nima xalaqit berganini belgilang."]
     if habits:
         lines += ["", "Odatlar bugun belgilanmagan: " + ", ".join(str(h.get("name")) for h in habits)]
+    if cube.summary(plan.items, plan.day):
+        lines += ["", cube.summary(plan.items, plan.day)]
     rows = [r for r in ([b for b in row if b] for row in rows) if r]
     if webapp.ENABLED:
         rows += webapp.keyboard().inline_keyboard
@@ -225,6 +237,11 @@ def weekly_text(plan: Plan) -> str:
     if habits:
         lines += ["", "Odatlar:"]
         lines += [f"- {h.get('name')}: shu hafta {sum(a <= d <= b for d in h.get('days') or [])} kun" for h in habits]
+    state = cube.of(plan.items)
+    practiced = sum(1 for d in state["log"] if a <= d <= b)
+    if practiced and not state.get("off"):
+        steps = state["steps"]
+        lines += ["", f"🧊 Kubik: {practiced} kun mashq, bosqichlar {sum(map(cube.step_done, steps))} / {len(steps)}"]
     return "\n".join(lines)
 
 

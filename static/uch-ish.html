@@ -11,6 +11,7 @@
 :root{color-scheme:light;--bg:#f6f5f3;--card:#fff;--raise:#efede9;--ink:#1f1b16;--sec:#5e554a;--mut:#7b7266;--line:rgb(31 27 22/.09);--acc:#c2410c;--on-acc:#fff;--fill:#1f1b16;--on-fill:#fff;--ease:cubic-bezier(.22,1,.36,1)}
 :root[data-theme=dark]{color-scheme:dark;--bg:#161513;--card:#1c1a18;--raise:#262421;--ink:#efe9de;--sec:#aaa398;--mut:#8a847a;--line:rgb(239 233 222/.09);--acc:#f97316;--on-acc:#1f1b16;--fill:#efe9de;--on-fill:#1f1b16}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html{scroll-padding-top:72px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
 .band{padding-block:clamp(32px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
@@ -98,6 +99,22 @@ aside .sub{margin-bottom:16px;font-size:15px}
 .later .old{color:var(--mut);font-size:13px;display:block}
 .later .t{font-size:13px;color:var(--mut);margin-left:8px}
 
+/* cube */
+.cube{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:20px}
+.cube h3{margin:0;font-size:17px;font-weight:500}
+.chead{display:flex;gap:12px;justify-content:space-between;align-items:center}
+.chead button{margin:-8px -12px -8px 0}
+.cube .sub{margin:0 0 8px;font-size:15px}
+.crow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-block:12px;border-top:1px solid var(--line)}
+.crow>div:first-child{flex:1 1 12em}
+.crow b{display:block;font-weight:500}
+.crow span{display:block;font-size:14px;color:var(--sec)}
+.crow .big{font-size:28px;line-height:1.1;color:var(--ink)}
+.cube details{margin-top:0;padding-top:0}
+.cube form{background:none;border:0;padding:0;margin:12px 0 0}
+.hardpick{display:flex;gap:12px;align-items:center;min-height:44px;font-size:15px}
+.hardpick input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--acc)}
+
 /* week */
 .week{background:var(--raise)}
 .wgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);gap:20px}
@@ -171,7 +188,6 @@ footer a{color:inherit}
 #toast button{background:transparent;color:inherit;border:0;min-height:36px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gate{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;text-align:center;padding:24px}
-#gate[hidden]{display:none}
 #gate p{font-size:18px;max-width:22em;margin:0}
 </style>
 </head>
@@ -202,6 +218,24 @@ footer a{color:inherit}
     <p class="sub">Ko'pi bilan uchta, har biri aniq vaqt va birinchi kichik qadam bilan</p>
     <div class="slots" id="slots"></div>
 
+    <section class="cube" aria-label="Kubik">
+      <div class="chead"><h3>Kubik</h3><button type="button" class="lite" data-a="cswitch" id="cSwitch"></button></div>
+      <p class="sub" id="cNote"></p>
+      <div id="cBody">
+        <div id="cRows"></div>
+        <details><summary id="cSum"></summary>
+          <ul class="later" id="cSteps" style="padding:0"></ul>
+          <form id="cadd" autocomplete="off">
+            <div class="two" style="grid-template-columns:minmax(0,1fr) 7em">
+              <label>Yangi bosqich<input id="cText" required maxlength="120" placeholder="Ikkinchi qavatni yig'ish"></label>
+              <label>Necha marta<input id="cNeed" type="number" inputmode="numeric" min="1" max="21" placeholder="1"></label>
+            </div>
+            <div class="row"><button class="fill" type="submit">Bosqich qo'shish</button></div>
+          </form>
+        </details>
+      </div>
+    </section>
+
     <form id="add" autocomplete="off">
       <h3>Ish qo'shish</h3>
       <p class="limit" id="limitMsg" hidden>Bugun uchta ish bor. Yangisi keyinroqqa tushadi yoki avval bittasini bo'shating</p>
@@ -227,6 +261,7 @@ footer a{color:inherit}
       <label>Qaysi haftalik vazifa uchun
         <select id="fTarget"><option value="">Bog'lanmagan</option></select>
       </label>
+      <label class="hardpick"><input type="checkbox" id="fHard">Qiyin ish, tugasa mukofot 1 ta blindfold urinish</label>
       <datalist id="tags"></datalist>
       <div class="row"><button class="fill" type="submit" id="fSave"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Qo'shish</button></div>
     </form>
@@ -318,7 +353,7 @@ footer a{color:inherit}
 <div id="timer" role="dialog" aria-modal="true" aria-labelledby="tWhat">
   <div>
     <p class="what" id="tWhat"></p>
-    <p class="hint">Maqsad tugatish emas, faqat boshlash</p>
+    <p class="hint" id="tHint">Maqsad tugatish emas, faqat boshlash</p>
     <div class="dial">
       <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="left" id="tRing" cx="60" cy="60" r="54"/></svg>
       <div class="clock" id="tClock">10:00</div>
@@ -474,9 +509,10 @@ function taskCard(t,lead){
     :`<button type="button" class="${lead?'go':''}" data-a="start" data-id="${esc(t.id)}">${ic('play')}Boshlash, 10 daqiqa</button>
       <button type="button" data-a="done" data-id="${esc(t.id)}">${ic('check')}Bajarildi</button>
       <button type="button" class="lite" data-a="later" data-id="${esc(t.id)}">${ic('later')}Keyinroq</button>
+      ${cube().off?'':`<button type="button" class="lite" data-a="hard" aria-pressed="${!!t.hard}" data-id="${esc(t.id)}">${t.hard?'Oddiy ish':'Qiyin ish'}</button>`}
       <button type="button" class="lite icon" data-a="del" data-id="${esc(t.id)}" aria-label="O'chirish">${ic('trash')}</button>`;
   return `<article class="task${t.done?' done':''}">
-    <p class="what"><span>${esc(t.what)}</span>${t.tag?`<span class="tag">#${esc(t.tag)}</span>`:''}</p>
+    <p class="what"><span>${esc(t.what)}</span>${t.tag||t.hard?`<span class="tag">${[t.hard?'qiyin':'',t.tag?'#'+esc(t.tag):''].filter(Boolean).join(' ')}</span>`:''}</p>
     ${t.target&&items[t.target]?`<p class="for">Haftalik vazifa: ${esc(items[t.target].text)}</p>`:''}
     ${rule(t.if,t.then)}
     <div class="row">${btns}</div></article>`;
@@ -628,7 +664,70 @@ function renderHabits(){
     :`<div class="empty">Hali odat yo'q. Har kuni takrorlamoqchi bo'lgan bitta narsani qo'shing</div>`;
 }
 
-function render(){renderHeader();renderToday();renderReview();renderLater();renderWeek();renderResults();renderHabits()}
+/* Kubik: fokus vositasi. Uchta ish chegarasiga, seriyaga va hisobotga kirmaydi. Qoidalar cube.py bilan bir xil */
+const CUBE={id:'cube',kind:'cube',log:{},focus:null,off:false,created:0,steps:[
+  {id:'c1',text:'Oq xoch (UF orqali)',need:3,n:0},
+  {id:'c2',text:"1 ta burchak formulasini ko'z yumib bajarish",need:1,n:0},
+  {id:'c3',text:"1 ta to'liq oq tomonni blindfold yig'ish",need:1,n:0}]};
+const cube=()=>items.cube||CUBE;
+const cn=k=>(cube().log[today()]||{})[k]||0;
+const cubeLog=(k,d,more)=>{
+  const c=cube(),t={...c.log[today()]};t[k]=Math.max(0,(t[k]||0)+d);if(!t[k])delete t[k];
+  const log={...c.log,[today()]:t};if(!Object.keys(t).length)delete log[today()];
+  put({...c,log:Object.fromEntries(Object.entries(log).sort(([a],[b])=>a<b?-1:1).slice(-200)),...more});
+};
+const prizes=()=>cube().off?0:Math.max(0,tasks().filter(t=>t.hard&&t.done&&t.doneDay===today()).length-cn('p'));
+/* 'run' — fokus ketmoqda, 'break' — tugadi, kubik navbati (yarim soatgacha eslab turadi) */
+const focusState=()=>{const f=cube().focus,n=Date.now();return !f?'':f.until>n?'run':n-f.until<18e5?'break':''};
+const clock=s=>pad(Math.floor(s/60))+':'+pad(s%60);
+const focusClock=()=>clock(Math.max(0,Math.ceil((cube().focus.until-Date.now())/1000)));
+let fShown='';
+function renderCube(){
+  const c=cube(),i=c.steps.findIndex(s=>s.n<s.need),s=c.steps[i],fs=fShown=focusState(),pr=prizes();
+  $('cSwitch').textContent=c.off?'Yoqish':"O'chirish";$('cBody').hidden=$('fHard').parentElement.hidden=!!c.off;
+  $('cNote').textContent=c.off?"Kubik mashqi o'chirilgan":"Fokus uchun qisqa mashq, uchta ishga qo'shilmaydi";
+  if(c.off)return;
+  const row=(t,d,b)=>`<div class="crow"><div><b>${t}</b><span>${d}</span></div><div class="row">${b}</div></div>`;
+  const btn=(a,l,cls='')=>`<button type="button" class="${cls}" data-a="${a}">${l}</button>`;
+  $('cRows').innerHTML=
+    (pr?row('Mukofot',`Qiyin ish tugadi. ${pr} ta blindfold urinish sizniki`,btn('cprize',ic('check')+'Urindim','go')):'')+
+    row('Qizish','Ish oldidan 2 daqiqa',cn('w')?btn('cwun',ic('undo')+'Bugun qilindi','lite'):btn('cwarm',ic('play')+'Boshlash'))+
+    (fs==='run'?row('Fokus',`<span class="big" id="fClock">${focusClock()}</span>Tugaganda bot ham yozadi`,btn('fend','Hozir tugatish')+btn('fstop',"Bekor qilish",'lite'))
+     :fs==='break'?row('Tanaffus','Fokus tugadi. Telefon titkilash o\'rniga 1 marta kubik tering',btn('cbreak',ic('play')+'Terish, 5 daqiqa','go')+btn('fstop',"O'tkazish",'lite'))
+     :row('Fokus va tanaffus',cn('b')?`Bugun ${cn('b')} ta kubik tanaffusi`:'Ish vaqti tugagach, 3–5 daqiqa kubik',btn('f25','25 daqiqa')+btn('f45','45 daqiqa')))+
+    (s?row(`${i+1}-kun`,esc(s.text)+(s.need>1?`, ${s.n} / ${s.need}`:''),btn('cstep',ic('check')+(s.need>1?'Bittasi chiqdi':'Chiqdi')))
+     :row('Bosqichlar',c.steps.length?'Hammasi tugadi, pastdan yangisini qo\'shing':"Pastdan birinchi bosqichni qo'shing",''));
+  $('cSum').textContent=`Bosqichlar: ${c.steps.filter(x=>x.n>=x.need).length} / ${c.steps.length}`;
+  $('cSteps').innerHTML=c.steps.map((x,j)=>`<li><span><span class="old">${j+1}-kun, ${x.n} / ${x.need}</span>${esc(x.text)}</span>
+    <span class="row" style="flex-wrap:nowrap">${x.n?`<button type="button" class="lite icon" data-a="cback" data-r="${esc(x.id)}" aria-label="Bittasini qaytarish">${ic('undo')}</button>`:''}
+    <button type="button" class="lite icon" data-a="cdel" data-r="${esc(x.id)}" aria-label="O'chirish">${ic('trash')}</button></span></li>`).join('');
+}
+setInterval(()=>{
+  if(cube().off)return;
+  if(focusState()!==fShown)renderCube();else if(fShown==='run'&&$('fClock'))$('fClock').textContent=focusClock();
+},1000);
+const cubeActs={
+  cswitch:()=>put({...cube(),off:!cube().off,focus:null}),
+  cwarm:()=>openTimer({what:'Kubik bilan qizish',secs:120,hint:"Miyani ish rejimiga olib kiradi, natija muhim emas",done:()=>cubeLog('w',1)}),
+  cwun:()=>cubeLog('w',-cn('w')),
+  cbreak:()=>openTimer({what:'1 marta kubik terish',secs:300,hint:'Miya dam oladi, diqqat buzilmaydi',done:()=>cubeLog('b',1,{focus:null})}),
+  cprize:()=>{if(prizes())cubeLog('p',1)},
+  f25:()=>put({...cube(),focus:{min:25,until:Date.now()+15e5}}),
+  f45:()=>put({...cube(),focus:{min:45,until:Date.now()+27e5}}),
+  fend:()=>put({...cube(),focus:{...cube().focus,until:Date.now(),quiet:true}}), /* quiet: bot xabar yozmaydi */
+  fstop:()=>put({...cube(),focus:null}),
+  cstep:()=>{const c=cube(),s=c.steps.find(x=>x.n<x.need);if(s)cubeLog('s',1,{steps:c.steps.map(x=>x===s?{...x,n:x.n+1}:x)})},
+  cback:id=>cubeLog('s',-1,{steps:cube().steps.map(x=>x.id===id?{...x,n:Math.max(0,x.n-1)}:x)}),
+  cdel:id=>{const old=cube();put({...old,steps:old.steps.filter(x=>x.id!==id)});toast("O'chirildi",old)}
+};
+$('cadd').addEventListener('submit',e=>{
+  e.preventDefault();const text=$('cText').value.trim(),c=cube();if(!text)return;
+  if(c.steps.length>=60){toast("Bosqichlar soni chegaraga yetdi");return}
+  put({...c,steps:[...c.steps,{id:'c'+uid(),text,need:Math.min(21,Math.max(1,Math.floor(+$('cNeed').value||1))),n:0}]});
+  $('cText').value='';$('cNeed').value='';
+});
+
+function render(){renderHeader();renderToday();renderCube();renderReview();renderLater();renderWeek();renderResults();renderHabits()}
 
 let tt=null;
 function toast(msg,undo){
@@ -638,15 +737,16 @@ function toast(msg,undo){
 $('undo').addEventListener('click',()=>{if(last){put(last);last=null}$('toast').classList.remove('show')});
 
 const C=2*Math.PI*54;$('tRing').style.strokeDasharray=C;
-let tId=null,tLeft=600,tTask=null;
-function tick(){$('tClock').textContent=pad(Math.floor(tLeft/60))+':'+pad(tLeft%60);$('tRing').style.strokeDashoffset=C*(1-tLeft/600)}
-function openTimer(t){
-  tTask=t.id;tLeft=600;$('tWhat').textContent=t.what;$('tRule').innerHTML=rule(t.if,t.then);
+let tId=null,tLeft=600,tTotal=600,tEnd=0,tOnDone=null;
+function tick(){$('tClock').textContent=clock(tLeft);$('tRing').style.strokeDashoffset=C*(1-tLeft/tTotal)}
+function openTimer({what,ruleHtml='',secs,hint,done,more=false}){
+  tOnDone=done;tLeft=tTotal=secs;tEnd=Date.now()+secs*1000;$('tWhat').textContent=what;$('tHint').textContent=hint;
+  $('tRule').innerHTML=ruleHtml;$('tMore').hidden=!more;$('tClock').style.fontSize='';
   tick();$('timer').classList.add('show');try{tg.BackButton.show()}catch(e){}$('tDone').focus();
-  clearInterval(tId);tId=setInterval(()=>{tLeft--;tick();if(tLeft<=0){clearInterval(tId);$('tClock').textContent='10 daqiqa';$('tClock').style.fontSize='32px'}},1000);
+  clearInterval(tId);tId=setInterval(()=>{tLeft=Math.max(0,Math.round((tEnd-Date.now())/1000));tick();if(tLeft<=0){clearInterval(tId);$('tClock').textContent=tTotal/60+' daqiqa';$('tClock').style.fontSize='32px'}},1000);
 }
 function closeTimer(){try{tg.BackButton.hide()}catch(e){}clearInterval(tId);$('timer').classList.remove('show');$('tClock').style.fontSize=''}
-$('tDone').addEventListener('click',()=>{const t=items[tTask];closeTimer();if(t)put({...setReason(t,today(),null),done:true,doneDay:today()})});
+$('tDone').addEventListener('click',()=>{closeTimer();tOnDone()});
 $('tMore').addEventListener('click',()=>{closeTimer();toast("Boshladingiz, endi davom eting")});
 $('tStop').addEventListener('click',closeTimer);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('timer').classList.contains('show'))closeTimer()});
@@ -654,8 +754,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('timer').classLis
 document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;
   const a=b.dataset.a,o=items[b.dataset.id];
-  if(a==='start'&&o)openTimer(o);
-  else if(a==='done'&&o)put({...setReason(o,today(),null),done:true,doneDay:today()});
+  if(cubeActs[a])cubeActs[a](b.dataset.r);
+  else if(a==='start'&&o)openTimer({what:o.what,ruleHtml:rule(o.if,o.then),secs:600,hint:'Maqsad tugatish emas, faqat boshlash',more:true,done:()=>finish(o.id)});
+  else if(a==='done'&&o)finish(o.id);
+  else if(a==='hard'&&o)put({...o,hard:!o.hard});
   else if(a==='undone'&&o)put({...o,done:false,doneDay:null});
   else if(a==='later'&&o)put({...o,day:null,reason:null});
   else if(a==='pick'&&o){if(todays().length<3)put({...o,day:today(),reason:null,done:false})}
@@ -675,8 +777,8 @@ $('add').addEventListener('submit',e=>{
   e.preventDefault();
   let when=$('fWhen').value;if(when==='today'&&todays().length>=3)when='later';
   put({id:'t'+uid(),kind:'task',what:$('fWhat').value.trim(),if:$('fIf').value.trim(),then:$('fThen').value.trim(),
-       tag:$('fTag').value.trim().replace(/^#/,''),target:$('fTarget').value||null,day:when==='today'?today():null,done:false,doneDay:null,reason:null,created:Date.now()});
-  ['fWhat','fIf','fThen','fTarget'].forEach(i=>$(i).value='');$('fWhat').focus();
+       tag:$('fTag').value.trim().replace(/^#/,''),target:$('fTarget').value||null,day:when==='today'?today():null,done:false,doneDay:null,reason:null,hard:$('fHard').checked,created:Date.now()});
+  $('fHard').checked=false;['fWhat','fIf','fThen','fTarget'].forEach(i=>$(i).value='');$('fWhat').focus();
 });
 document.addEventListener('submit',e=>{
   if(e.target.id!=='gform')return;e.preventDefault();
@@ -689,6 +791,12 @@ $('copy').addEventListener('click',async()=>{
   try{await navigator.clipboard.writeText(reportText());toast('Nusxa olindi')}
   catch(err){const r=document.createRange();r.selectNodeContents($('report'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast("Matn belgilandi, nusxa oling")}
 });
+
+function finish(id){
+  const t=items[id];if(!t)return;
+  put({...setReason(t,today(),null),done:true,doneDay:today()});
+  if(t.hard&&prizes())toast('Qiyin ish tugadi, mukofot: 1 ta blindfold urinish');
+}
 
 let shown=today();
 setInterval(()=>{if(today()!==shown){shown=today();render()}},60000);
