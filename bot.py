@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 import admin
 import channel
 import channel_archive
+import channel_schedule
 import chess_game
 import downloader
 import dsml
@@ -96,6 +97,7 @@ ai = openai.AsyncOpenAI(api_key=DEEPSEEK_API_KEY, base_url=AI_BASE_URL, timeout=
 dp = Dispatcher()
 dp.include_router(channel.router)
 dp.include_router(channel_archive.router)
+dp.include_router(channel_schedule.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
 dp.include_router(inline_mode.router)
@@ -188,6 +190,8 @@ async def run_tool(name: str, arguments: str) -> str:
         return await chess_game.run_tool(arguments)
     if name in ("draft_channel_post", "channel_stats") and channel.ENABLED:
         return await channel.run_tool(name, arguments)
+    if name == "channel_schedule":
+        return await channel_schedule.run_tool(arguments)
     if name == "read_my_channel" and channel.CHANNEL_ID:
         return await channel_archive.run_tool(arguments)
     if name == "read_telegram_channel" and channel_archive.is_own(arguments):
@@ -289,6 +293,7 @@ async def ask_ai(
     if not inline:  # bu vositalar shu chatga alohida xabar yuboradi
         tools += (
             (channel.TOOLS if channel.ENABLED else [])
+            + (channel_schedule.TOOLS if channel_schedule.active() else [])
             + (downloader.TOOLS if downloader.ENABLED else [])
             + chess_game.TOOLS
             + quiz.TOOLS
@@ -403,6 +408,7 @@ async def cmd_help(message: Message) -> None:
         "Rasm yuborsangiz, unda nima borligini tushuntiraman. Rasm ostiga savol ham yozishingiz mumkin.\n"
         "Ochiq Telegram kanalini o'qib, xulosa qilib beraman (masalan: \"@kunuzofficial da bugun nima yangilik?\").\n"
         "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n"
+        "Postni vaqtida chiqarish: \"... haqida post yoz, ertaga 9:00 da chiqsin\". Rejadagi postlar: /postlar\n"
         "Test: /test mavzu (masalan: /test fizika, 10 ta savol) yoki \"... bo'yicha test tuz\" deb yozing.\n"
         "Instagram yoki Pinterest havolasini tashlang — video/rasmni yuklab beraman.\n"
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n"
@@ -484,6 +490,19 @@ async def cmd_stat(message: Message, bot: Bot) -> None:
     await stats.send(bot, message.chat.id, result)
 
 
+@dp.message(Command("postlar"))
+async def cmd_posts(message: Message) -> None:
+    """/postlar — kanalga rejalashtirilgan postlar."""
+    if not channel.ENABLED or not message.from_user or message.from_user.id not in channel.OWNER_IDS:
+        await message.answer("Kanal ulanmagan yoki ruxsat yo'q.")
+        return
+    if groups.is_group(message):
+        await message.answer("Postlar rejasi faqat shaxsiy chatda ochiladi.")
+        return
+    text, markup = await channel_schedule.view()
+    await message.answer(text, reply_markup=markup)
+
+
 @dp.message(Command("id"))
 async def cmd_id(message: Message) -> None:
     await message.answer(f"Sizning Telegram ID: {message.from_user.id}")
@@ -526,7 +545,8 @@ async def handle_turn(
         if drafter:
             await drafter.thinking()
         try:
-            answer = await ask_ai(history, model=model, drafter=drafter, extra_system=await planner.prompt(user_id))
+            answer = await ask_ai(history, model=model, drafter=drafter,
+                                  extra_system=await planner.prompt(user_id) + await channel_schedule.prompt())
         except openai.RateLimitError:
             await message.answer("Hozir so'rovlar juda ko'p. Birozdan keyin qayta urinib ko'ring.")
             return
@@ -711,6 +731,8 @@ async def main() -> None:
     await webapp.setup(storage, bot, ALLOWED_USER_IDS)
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
+    channel_schedule.setup(bot, storage)
+    channel_schedule.start()
     await groups.setup(bot)
     await inline_mode.setup(
         bot,
@@ -730,6 +752,7 @@ async def main() -> None:
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        await channel_schedule.stop()
         await storage.close()
 
 
