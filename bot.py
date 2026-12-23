@@ -27,6 +27,7 @@ import dsml
 import formatting
 import groups
 import inline_mode
+import planner
 import premium_emoji
 import quiz
 import stats
@@ -97,6 +98,7 @@ dp.include_router(channel_archive.router)
 dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
 dp.include_router(inline_mode.router)
+dp.include_router(planner.router)
 dp.message.outer_middleware(groups.RecordMiddleware())
 dp.message.outer_middleware(admin.TrackMiddleware())
 
@@ -174,6 +176,8 @@ def build_system_prompt() -> str:
 
 
 async def run_tool(name: str, arguments: str) -> str:
+    if name in ("planner_edit", "planner_history"):
+        return await planner.run_tool(name, arguments)
     if name == "create_quiz":
         return await quiz.run_tool(arguments)
     if name == "download_media" and downloader.ENABLED:
@@ -286,10 +290,11 @@ async def ask_ai(
             + (downloader.TOOLS if downloader.ENABLED else [])
             + chess_game.TOOLS
             + quiz.TOOLS
+            + (planner.TOOLS if planner.active() else [])
         )
 
     called: set[str] = set()
-    quiz_nudged = False
+    quiz_nudged = planner_nudged = False
     for step in range(MAX_TOOL_STEPS + 1):
         last_step = step == MAX_TOOL_STEPS
         content, calls, finish, reasoning = await _complete(
@@ -335,6 +340,15 @@ async def ask_ai(
             log.warning("Test so'raldi, lekin create_quiz chaqirilmadi: qayta so'ralmoqda")
             messages.append({"role": "assistant", "content": content or ""})
             messages.append({"role": "user", "content": "[Tizim eslatmasi] " + quiz.NUDGE})
+            continue
+
+        # Xuddi shunday: rejani o'zgartirmasdan "qo'shdim" degan bo'lsa
+        if (not inline and not planner_nudged and not last_step and not called and planner.active()
+                and planner.false_claim(_current_user_text(), content)):
+            planner_nudged = True
+            log.warning("Reja o'zgardi deyildi, lekin planner_edit chaqirilmadi: qayta so'ralmoqda")
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user", "content": "[Tizim eslatmasi] " + planner.NUDGE})
             continue
 
         text = content.strip()
@@ -390,7 +404,8 @@ async def cmd_help(message: Message) -> None:
         "Test: /test mavzu (masalan: /test fizika, 10 ta savol) yoki \"... bo'yicha test tuz\" deb yozing.\n"
         "Instagram yoki Pinterest havolasini tashlang — video/rasmni yuklab beraman.\n"
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n"
-        "Kunlik ishlar rejasi: /ishlar yoki pastdagi \"Uch ish\" tugmasi.\n\n"
+        "Kunlik ishlar rejasi: /ishlar yoki pastdagi \"Uch ish\" tugmasi. Menga yozsangiz ham bo'ladi: "
+        "\"bugunga hisobotni qo'sh\", \"sportni qildim\", \"bugun nima ishim bor?\"\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -430,16 +445,14 @@ async def cmd_chess(message: Message, bot: Bot) -> None:
 
 @dp.message(Command("ishlar", "app"))
 async def cmd_app(message: Message) -> None:
-    """/ishlar — "Uch ish" web app'ini ochadigan tugma."""
+    """/ishlar — bugungi ishlar, "Bajarildi" tugmalari va web app."""
     if not is_allowed(message):
         return
-    if not webapp.ENABLED:
-        await message.answer("Web app hali yoqilmagan (WEBAPP_URL yoki Railway domeni kerak).")
+    if groups.is_group(message):  # reja shaxsiy, web_app tugmasi ham faqat shaxsiy chatda ishlaydi
+        await message.answer("Reja faqat shaxsiy chatda ochiladi.")
         return
-    if groups.is_group(message):  # Telegram web_app tugmasini faqat shaxsiy chatda ruxsat beradi
-        await message.answer("Bu ilova faqat shaxsiy chatda ochiladi.")
-        return
-    await message.answer("Bugungi uch ishingiz:", reply_markup=webapp.keyboard())
+    text, markup = await planner.view(message.from_user.id)
+    await message.answer(text, reply_markup=markup)
 
 
 @dp.message(Command("stat"))
@@ -493,7 +506,7 @@ async def handle_turn(
         if drafter:
             await drafter.thinking()
         try:
-            answer = await ask_ai(history, model=model, drafter=drafter)
+            answer = await ask_ai(history, model=model, drafter=drafter, extra_system=await planner.prompt(user_id))
         except openai.RateLimitError:
             await message.answer("Hozir so'rovlar juda ko'p. Birozdan keyin qayta urinib ko'ring.")
             return
@@ -673,6 +686,7 @@ async def main() -> None:
         "model": AI_MODEL, "websearch": websearch.ENABLED, "tgchannels": tgchannels.ENABLED,
         "database": bool(DATABASE_URL), "allowed": len(ALLOWED_USER_IDS),
     }
+    planner.setup(storage, ALLOWED_USER_IDS)
     await webapp.setup(storage, bot, ALLOWED_USER_IDS)
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)

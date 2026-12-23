@@ -359,7 +359,8 @@ const IC={
   up:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'
 };
 const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
-const rule=(a,b)=>`<div class="rule"><div><small>Agar</small>${esc(a)}</div>${ic('hook')}<div><small>Unda</small>${esc(b)}</div></div>`;
+/* chatdan qo'shilgan ishda "agar/unda" bo'lmasligi mumkin */
+const rule=(a,b)=>!a&&!b?'':`<div class="rule"><div><small>Agar</small>${esc(a)}</div>${ic('hook')}<div><small>Unda</small>${esc(b)}</div></div>`;
 const today=()=>key(new Date());
 const monday=d=>{const x=new Date(d);x.setDate(x.getDate()-(x.getDay()+6)%7);return x};
 const dm=k=>{const d=parse(k);return d.getDate()+'-'+MONTHS[d.getMonth()]};
