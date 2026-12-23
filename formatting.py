@@ -250,6 +250,8 @@ TOOL_STATUS = {
     "channel_stats": "📊 Statistika yig'ilmoqda...",
     "draft_channel_post": "✍️ Post tayyorlanmoqda...",
     "planner_edit": "🗓 Reja yangilanmoqda...",
+    "planner_split": "🎯 Maqsad bo'linmoqda...",
+    "planner_reminders": "⏰ Eslatmalar sozlanmoqda...",
     "planner_history": "🗓 Reja o'qilmoqda...",
 }
 

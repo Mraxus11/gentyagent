@@ -425,7 +425,10 @@ async function drop(id){const o=items[id];change(id,null);return o}
 const list=k=>Object.values(items).filter(o=>o.kind===k);
 const tasks=()=>list('task');
 const todays=()=>tasks().filter(t=>t.day===today()).sort((a,b)=>a.created-b.created);
-const laters=()=>tasks().filter(t=>!t.done&&(!t.day||t.day<today())).sort((a,b)=>(b.day||'').localeCompare(a.day||'')||a.created-b.created);
+const laters=()=>tasks().filter(t=>!t.done&&t.day!==today()).sort((a,b)=>{
+  /* avval kelgusi kunlar (yaqinidan), keyin o'tib ketganlar, oxirida sanasizlar */
+  const k=today(),fa=(a.day||'')>k,fb=(b.day||'')>k;
+  return fb-fa||(fa?a.day.localeCompare(b.day):(b.day||'').localeCompare(a.day||''))||a.created-b.created});
 
 function dayCounts(){
   const c={};
@@ -508,37 +511,43 @@ function renderReview(){
 function renderLater(){
   const l=laters(),full=todays().length>=3;
   if(!l.length){$('later').innerHTML=`<li><span class="kind" style="margin:0">Hozircha bo'sh</span></li>`;return}
-  $('later').innerHTML=l.map(t=>`<li><span>${t.day?`<span class="old">${esc(dm(t.day))}dan qolgan</span>`:''}${esc(t.what)}${t.tag?`<span class="t">#${esc(t.tag)}</span>`:''}</span>
+  $('later').innerHTML=l.map(t=>`<li><span>${t.day?`<span class="old">${esc(dm(t.day))}${t.day>today()?' uchun':'dan qolgan'}</span>`:''}${esc(t.what)}${t.tag?`<span class="t">#${esc(t.tag)}</span>`:''}</span>
     <span class="row" style="flex-wrap:nowrap"><button type="button" data-a="pick" data-id="${esc(t.id)}" ${full?'disabled title="Bugun uchta ish bor"':''}>${ic('up')}Bugunga</button>
     <button type="button" class="lite icon" data-a="del" data-id="${esc(t.id)}" aria-label="O'chirish">${ic('trash')}</button></span></li>`).join('');
 }
 
 function weekData(){
   const m=monday(new Date()),wk=key(m),end=key(addDays(m,6));
-  return{m,wk,end,inWeek:tasks().filter(t=>t.day&&t.day>=wk&&t.day<=end),goal:items['week-'+wk]};
+  return{m,wk,end,goal:items['week-'+wk]};
 }
-function reasonCounts(inWeek){const c={};inWeek.filter(t=>!t.done&&t.reason).forEach(t=>c[t.reason]=(c[t.reason]||0)+1);return c}
+/* reasons: {kun: sabab}. Ish boshqa kunga ko'chsa ham sabab haftalik hisobda qoladi */
+const setReason=(o,day,r)=>{const m={...o.reasons};delete m[day];if(r)m[day]=r;return{...o,reason:r,reasons:m}};
+function reasonCounts(){
+  const c={},{wk,end}=weekData();
+  tasks().forEach(t=>Object.entries(t.reasons||(t.reason&&t.day?{[t.day]:t.reason}:{})).forEach(([d,r])=>{if(d>=wk&&d<=end)c[r]=(c[r]||0)+1}));
+  return c;
+}
 
 function renderWeek(){
-  const{m,inWeek,goal}=weekData(),e=addDays(m,6);
+  const{m,goal}=weekData(),e=addDays(m,6);
   $('weekRange').textContent=m.getDate()+'-'+MONTHS[m.getMonth()]+' — '+e.getDate()+'-'+MONTHS[e.getMonth()];
   const isMon=new Date().getDay()===1;
   if(goal||!$('gText')?.value)$('fresh').innerHTML=goal
     ?`<h3>Haftaning asosiy maqsadi</h3><p class="goal">${esc(goal.text)}</p><button type="button" data-a="goaledit">O'zgartirish</button>`
     :`<h3>${isMon?'Yangi hafta, toza varaq':'Haftaga bitta maqsad'}</h3><p>O'tgan hafta yopildi. Shu hafta eng muhim bitta narsa nima?</p>
       <form id="gform" style="background:none;border:0;padding:0;margin:0"><input id="gText" maxlength="100" required placeholder="4-bob videolarini tugatish"><div class="row" style="margin-top:12px"><button class="fill" type="submit">Saqlash</button></div></form>`;
-  const c=reasonCounts(inWeek),rs=REASONS.filter(([k])=>c[k]).sort((a,b)=>c[b[0]]-c[a[0]]),max=rs.length?c[rs[0][0]]:1;
+  const c=reasonCounts(),rs=REASONS.filter(([k])=>c[k]).sort((a,b)=>c[b[0]]-c[a[0]]),max=rs.length?c[rs[0][0]]:1;
   $('bars').innerHTML=rs.length?rs.map(([k,l],i)=>`<div class="bar${i===0?' lead':''}"><span>${l}</span><span class="t"><i style="width:${c[k]/max*100}%"></i></span><b>${c[k]}</b></div>`).join('')
     :`<p style="margin:0">Hali belgilanmagan. Kechki tekshiruvdagi javoblar shu yerda yig'iladi</p>`;
   $('report').textContent=reportText();
 }
 
 function reportText(){
-  const{m,inWeek,goal}=weekData(),e=addDays(m,6),a=key(m),b=key(e),c=dayCounts();
+  const{m,goal}=weekData(),e=addDays(m,6),a=key(m),b=key(e),c=dayCounts();
   const done=tasks().filter(t=>t.done&&t.doneDay>=a&&t.doneDay<=b);
   const tg=targets(a);
   let act=0;for(let i=0;i<7;i++)if(isActive(c,key(addDays(m,i))))act++;
-  const top=Object.entries(reasonCounts(inWeek)).sort((x,y)=>y[1]-x[1])[0];
+  const top=Object.entries(reasonCounts()).sort((x,y)=>y[1]-x[1])[0];
   const habits=list('habit').map(h=>`- ${h.name}: 66 kundan ${(h.days||[]).length}-kun`);
   return [
     `Haftalik hisobot, ${m.getDate()}-${MONTHS[m.getMonth()]} — ${e.getDate()}-${MONTHS[e.getMonth()]}`,
@@ -637,7 +646,7 @@ function openTimer(t){
   clearInterval(tId);tId=setInterval(()=>{tLeft--;tick();if(tLeft<=0){clearInterval(tId);$('tClock').textContent='10 daqiqa';$('tClock').style.fontSize='32px'}},1000);
 }
 function closeTimer(){try{tg.BackButton.hide()}catch(e){}clearInterval(tId);$('timer').classList.remove('show');$('tClock').style.fontSize=''}
-$('tDone').addEventListener('click',()=>{const t=items[tTask];closeTimer();if(t)put({...t,done:true,doneDay:today(),reason:null})});
+$('tDone').addEventListener('click',()=>{const t=items[tTask];closeTimer();if(t)put({...setReason(t,today(),null),done:true,doneDay:today()})});
 $('tMore').addEventListener('click',()=>{closeTimer();toast("Boshladingiz, endi davom eting")});
 $('tStop').addEventListener('click',closeTimer);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('timer').classList.contains('show'))closeTimer()});
@@ -646,11 +655,11 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;
   const a=b.dataset.a,o=items[b.dataset.id];
   if(a==='start'&&o)openTimer(o);
-  else if(a==='done'&&o)put({...o,done:true,doneDay:today(),reason:null});
+  else if(a==='done'&&o)put({...setReason(o,today(),null),done:true,doneDay:today()});
   else if(a==='undone'&&o)put({...o,done:false,doneDay:null});
   else if(a==='later'&&o)put({...o,day:null,reason:null});
   else if(a==='pick'&&o){if(todays().length<3)put({...o,day:today(),reason:null,done:false})}
-  else if(a==='reason'&&o)put({...o,reason:o.reason===b.dataset.r?null:b.dataset.r});
+  else if(a==='reason'&&o)put(setReason(o,o.day||today(),o.reason===b.dataset.r?null:b.dataset.r));
   else if(a==='plan'&&o){
     $('fTarget').value=o.id;$('fWhat').value=o.text;
     $('add').scrollIntoView({block:'center'});$('fWhat').focus({preventScroll:true});$('fWhat').select();
