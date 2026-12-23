@@ -30,6 +30,7 @@ import inline_mode
 import planner
 import premium_emoji
 import quiz
+import reminders
 import stats
 import tgchannels
 import webapp
@@ -99,6 +100,7 @@ dp.include_router(chess_game.router)
 dp.include_router(quiz.router)
 dp.include_router(inline_mode.router)
 dp.include_router(planner.router)
+dp.include_router(reminders.router)
 dp.message.outer_middleware(groups.RecordMiddleware())
 dp.message.outer_middleware(admin.TrackMiddleware())
 
@@ -176,7 +178,7 @@ def build_system_prompt() -> str:
 
 
 async def run_tool(name: str, arguments: str) -> str:
-    if name in ("planner_edit", "planner_history"):
+    if name.startswith("planner_"):
         return await planner.run_tool(name, arguments)
     if name == "create_quiz":
         return await quiz.run_tool(arguments)
@@ -405,7 +407,8 @@ async def cmd_help(message: Message) -> None:
         "Instagram yoki Pinterest havolasini tashlang — video/rasmni yuklab beraman.\n"
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n"
         "Kunlik ishlar rejasi: /ishlar yoki pastdagi \"Uch ish\" tugmasi. Menga yozsangiz ham bo'ladi: "
-        "\"bugunga hisobotni qo'sh\", \"sportni qildim\", \"bugun nima ishim bor?\"\n\n"
+        "\"bugunga hisobotni qo'sh\", \"sportni qildim\", \"bugun nima ishim bor?\"\n"
+        "Katta maqsad: \"2 haftada sayt qilishni kunlarga bo'lib ber\". Eslatmalar: /eslatma, hafta xulosasi: /hafta\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -453,6 +456,23 @@ async def cmd_app(message: Message) -> None:
         return
     text, markup = await planner.view(message.from_user.id)
     await message.answer(text, reply_markup=markup)
+
+
+@dp.message(Command("eslatma"))
+async def cmd_reminders(message: Message) -> None:
+    """/eslatma — eslatma vaqtlari va yoqish/o'chirish tugmalari."""
+    if not is_allowed(message) or groups.is_group(message):
+        return
+    text, markup = reminders.settings_view(message.from_user.id)
+    await message.answer(text, reply_markup=markup)
+
+
+@dp.message(Command("hafta"))
+async def cmd_week(message: Message) -> None:
+    """/hafta — shu hafta xulosasi (yakshanba kuni o'zi ham keladi)."""
+    if not is_allowed(message) or groups.is_group(message):
+        return
+    await message.answer(reminders.weekly_text(await planner.load(message.from_user.id)))
 
 
 @dp.message(Command("stat"))
@@ -687,6 +707,7 @@ async def main() -> None:
         "database": bool(DATABASE_URL), "allowed": len(ALLOWED_USER_IDS),
     }
     planner.setup(storage, ALLOWED_USER_IDS)
+    await reminders.setup(storage, bot, ALLOWED_USER_IDS)
     await webapp.setup(storage, bot, ALLOWED_USER_IDS)
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)

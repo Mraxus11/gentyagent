@@ -62,10 +62,14 @@ Kuniga ko'pi bilan uchta ish rejalaydigan ilova Telegram ichida ochiladi: chat p
 - Ma'lumotlar PostgreSQL'dagi `app_items` jadvalida, har foydalanuvchiniki alohida. `DATABASE_URL` bo'lmasa, bot qayta ishga tushganda o'chadi.
 - Internet uzilsa, o'zgarishlar qurilmada turadi va aloqa qaytganda yuboriladi.
 - **Chat bilan bitta reja** (`planner.py`): "bugunga hisobotni qo'sh", "sportni qildim", "o'tgan hafta nima qildim?" deb yozsangiz, bot rejani o'zi o'qiydi va o'zgartiradi. Ochiq turgan ilova 30 soniya ichida yangilanadi. Faqat shaxsiy chatda.
+- **Eslatmalar** (`reminders.py`, Toshkent vaqti): 08:00 da bugungi reja, 21:00 da kun yakuni (nima bajarildi, nima xalaqit berdi), yakshanba 20:00 da hafta xulosasi. Vaqtni chatda "ertalabki eslatmani 7:30 ga qo'y" deb o'zgartirasiz. Bot o'sha paytda ishlamay turgan bo'lsa, 3 soat ichida yuboradi.
+- **Maqsadni bo'lish:** "2 haftada portfolio sayt qilishni kunlarga bo'lib ber" desangiz, bot qoralama yuboradi va faqat "Rejaga qo'shish" bosilgach yozadi.
 - Shaxsiy chatdagi har javobda joriy reja AI xizmatiga (DeepSeek) ham yuboriladi.
 
 ## Buyruqlar
 
+- `/eslatma` — eslatmalar vaqti, yoqish va o'chirish
+- `/hafta` — shu hafta xulosasi
 - `/ishlar` — bugungi ishlar, "Bajarildi" tugmalari va "Uch ish" web app'i
 - `/start` — salomlashish
 - `/reset` — suhbat xotirasini tozalash

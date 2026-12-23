@@ -219,6 +219,15 @@ class MemoryStorage:
         else:
             self._settings.pop(key, None)
 
+    async def setting_get(self, key: str) -> str | None:
+        return self._settings.get(key)
+
+    async def setting_claim(self, key: str, value: str) -> bool:
+        if self._settings.get(key) == value:
+            return False
+        self._settings[key] = value
+        return True
+
     # --- Kanal postlari arxivi ---
     async def channel_posts_upsert(self, channel: str, posts: list[dict]) -> None:
         store = self._posts[channel.lower()]
@@ -456,6 +465,16 @@ class PostgresStorage:
             )
         else:
             await self.pool.execute("DELETE FROM settings WHERE key = $1", key)
+
+    async def setting_get(self, key: str) -> str | None:
+        return await self.pool.fetchval("SELECT value FROM settings WHERE key = $1", key)
+
+    async def setting_claim(self, key: str, value: str) -> bool:
+        """Qiymatni faqat o'zgargan bo'lsa yozadi. Deploy paytida ikki nusxa ishlasa ham, bittasi True oladi."""
+        return await self.pool.fetchval(
+            "INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value "
+            "WHERE settings.value <> EXCLUDED.value RETURNING true", key, value,
+        ) or False
 
     # --- Kanal postlari arxivi ---
     async def channel_posts_upsert(self, channel: str, posts: list[dict]) -> None:
