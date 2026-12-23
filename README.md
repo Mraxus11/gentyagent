@@ -64,6 +64,7 @@ Kuniga ko'pi bilan uchta ish rejalaydigan ilova Telegram ichida ochiladi: chat p
 - **Chat bilan bitta reja** (`planner.py`): "bugunga hisobotni qo'sh", "sportni qildim", "o'tgan hafta nima qildim?" deb yozsangiz, bot rejani o'zi o'qiydi va o'zgartiradi. Ochiq turgan ilova 30 soniya ichida yangilanadi. Faqat shaxsiy chatda.
 - **Eslatmalar** (`reminders.py`, Toshkent vaqti): 08:00 da bugungi reja, 21:00 da kun yakuni (nima bajarildi, nima xalaqit berdi), yakshanba 20:00 da hafta xulosasi. Vaqtni chatda "ertalabki eslatmani 7:30 ga qo'y" deb o'zgartirasiz. Bot o'sha paytda ishlamay turgan bo'lsa, 3 soat ichida yuboradi.
 - **Maqsadni bo'lish:** "2 haftada portfolio sayt qilishni kunlarga bo'lib ber" desangiz, bot qoralama yuboradi va faqat "Rejaga qo'shish" bosilgach yozadi.
+- **Kubik mashqi** (`cube.py`, `focus.py`): ish oldidan 2 daqiqa qizish, 25/45 daqiqa fokusdan keyin qisqa kubik tanaffusi (vaqt tugaganda bot yozadi), "qiyin" deb belgilangan ish uchun mukofot urinishi va kunma-kun bosqichlar. Kuniga 3 ta ish chegarasiga va seriyaga kirmaydi, ilovada o'chirib qo'yish mumkin.
 - Shaxsiy chatdagi har javobda joriy reja AI xizmatiga (DeepSeek) ham yuboriladi.
 
 ## Buyruqlar

@@ -31,8 +31,10 @@ TITLE = "Uch ish"
 MAX_AGE = timedelta(hours=24)  # initData shundan eski bo'lsa, ilovani qayta ochish kerak
 MAX_ITEM_BYTES = 64 * 1024
 MAX_ITEMS = 10_000
-KINDS = {"task", "week", "target", "sum", "habit"}
+KINDS = {"task", "week", "target", "sum", "habit", "cube"}
 ITEM_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+watchers: list = []  # f(user_id, item): yozuv saqlangach chaqiriladi (focus.py)
 
 _storage = None
 _token = ""
@@ -137,6 +139,8 @@ async def item_put(request: web.Request, user_id: int) -> web.Response:
         return _error(400, "Yozuv noto'g'ri")
     if not await _storage.app_item_set(user_id, item_id, data, MAX_ITEMS):
         return _error(409, "Yozuvlar soni chegaraga yetdi")
+    for watch in watchers:
+        watch(user_id, data)
     return web.json_response({"ok": True})
 
 

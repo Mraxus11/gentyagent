@@ -28,6 +28,7 @@ import dsml
 import formatting
 import groups
 import inline_mode
+import focus
 import planner
 import premium_emoji
 import quiz
@@ -103,6 +104,7 @@ dp.include_router(quiz.router)
 dp.include_router(inline_mode.router)
 dp.include_router(planner.router)
 dp.include_router(reminders.router)
+dp.include_router(focus.router)
 dp.message.outer_middleware(groups.RecordMiddleware())
 dp.message.outer_middleware(admin.TrackMiddleware())
 
@@ -414,7 +416,8 @@ async def cmd_help(message: Message) -> None:
         "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n"
         "Kunlik ishlar rejasi: /ishlar yoki pastdagi \"Uch ish\" tugmasi. Menga yozsangiz ham bo'ladi: "
         "\"bugunga hisobotni qo'sh\", \"sportni qildim\", \"bugun nima ishim bor?\"\n"
-        "Katta maqsad: \"2 haftada sayt qilishni kunlarga bo'lib ber\". Eslatmalar: /eslatma, hafta xulosasi: /hafta\n\n"
+        "Katta maqsad: \"2 haftada sayt qilishni kunlarga bo'lib ber\". Eslatmalar: /eslatma, hafta xulosasi: /hafta\n"
+        "Kubik bilan fokus: \"25 daqiqa fokus boshla\", \"oq xoch chiqdi\"\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -728,6 +731,7 @@ async def main() -> None:
     }
     planner.setup(storage, ALLOWED_USER_IDS)
     await reminders.setup(storage, bot, ALLOWED_USER_IDS)
+    await focus.setup(storage, bot, ALLOWED_USER_IDS)
     await webapp.setup(storage, bot, ALLOWED_USER_IDS)
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
