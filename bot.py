@@ -31,6 +31,7 @@ import premium_emoji
 import quiz
 import stats
 import tgchannels
+import webapp
 import websearch
 from storage import make_storage
 
@@ -388,7 +389,8 @@ async def cmd_help(message: Message) -> None:
         "Kanalingiz ulangan bo'lsa: \"kanalga ... haqida post yoz\" yoki \"kanal statistikasini ber\".\n"
         "Test: /test mavzu (masalan: /test fizika, 10 ta savol) yoki \"... bo'yicha test tuz\" deb yozing.\n"
         "Instagram yoki Pinterest havolasini tashlang — video/rasmni yuklab beraman.\n"
-        "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n\n"
+        "Shaxmat o'ynash: /chess (qoralar bilan: /chess qora) yoki \"shaxmat o'ynaymiz\" deb yozing.\n"
+        "Kunlik ishlar rejasi: /ishlar yoki pastdagi \"Uch ish\" tugmasi.\n\n"
         "/reset — xotirani tozalash\n/id — Telegram ID ingizni ko'rish"
     )
 
@@ -424,6 +426,20 @@ async def cmd_chess(message: Message, bot: Bot) -> None:
     if not is_allowed(message):
         return
     await chess_game.cmd_chess(message, bot)
+
+
+@dp.message(Command("ishlar", "app"))
+async def cmd_app(message: Message) -> None:
+    """/ishlar — "Uch ish" web app'ini ochadigan tugma."""
+    if not is_allowed(message):
+        return
+    if not webapp.ENABLED:
+        await message.answer("Web app hali yoqilmagan (WEBAPP_URL yoki Railway domeni kerak).")
+        return
+    if groups.is_group(message):  # Telegram web_app tugmasini faqat shaxsiy chatda ruxsat beradi
+        await message.answer("Bu ilova faqat shaxsiy chatda ochiladi.")
+        return
+    await message.answer("Bugungi uch ishingiz:", reply_markup=webapp.keyboard())
 
 
 @dp.message(Command("stat"))
@@ -657,6 +673,7 @@ async def main() -> None:
         "model": AI_MODEL, "websearch": websearch.ENABLED, "tgchannels": tgchannels.ENABLED,
         "database": bool(DATABASE_URL), "allowed": len(ALLOWED_USER_IDS),
     }
+    await webapp.setup(storage, bot, ALLOWED_USER_IDS)
     await admin.setup(storage, bot)
     await channel_archive.setup(bot, storage, channel.CHANNEL_ID)
     await groups.setup(bot)

@@ -53,8 +53,18 @@ Ichida:
 Statistika `DATABASE_URL` (PostgreSQL) bo'lsa saqlanib qoladi; bo'lmasa bot qayta ishga tushganda nolga tushadi.
 Hisob panel o'rnatilgan kundan boshlanadi (oldingi foydalanuvchilar keyingi xabarida qo'shiladi).
 
+## "Uch ish" web app
+
+Kuniga ko'pi bilan uchta ish rejalaydigan ilova Telegram ichida ochiladi: chat pastidagi **Uch ish** tugmasi yoki `/ishlar`.
+
+- Railway'da domen ochilgan bo'lsa, o'zi yoqiladi (`https://<domen>/app`). Boshqa serverda `WEBAPP_URL` ni yozing (HTTPS shart).
+- Kirish: har so'rovda Telegram imzosi (`initData`) tekshiriladi va faqat `ALLOWED_USER_IDS` dagilarga ochiladi. Alohida parol yo'q.
+- Ma'lumotlar PostgreSQL'dagi `app_items` jadvalida, har foydalanuvchiniki alohida. `DATABASE_URL` bo'lmasa, bot qayta ishga tushganda o'chadi.
+- Internet uzilsa, o'zgarishlar qurilmada turadi va aloqa qaytganda yuboriladi.
+
 ## Buyruqlar
 
+- `/ishlar` — "Uch ish" web app'ini ochish
 - `/start` — salomlashish
 - `/reset` — suhbat xotirasini tozalash
 - `/id` — Telegram ID ni ko'rish
@@ -82,6 +92,7 @@ Hisob panel o'rnatilgan kundan boshlanadi (oldingi foydalanuvchilar keyingi xaba
 | `RETENTION_DAYS` | 30 | Shundan eski xabarlar o'chadi (0 = o'chirmaslik) |
 | `SYSTEM_PROMPT` | — | Bot xarakterini to'liq o'zgartirish |
 | `ADMIN_PASSWORD` | — | Admin panel paroli (bo'sh = panel o'chiq) |
+| `WEBAPP_URL` | Railway domeni + `/app` | "Uch ish" web app manzili |
 | `ADMIN_SESSION_HOURS` | 72 | Panelga kirgandan keyin necha soat eslab qoladi |
 
 ## Rasmni tushunish

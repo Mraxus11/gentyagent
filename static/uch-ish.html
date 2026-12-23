@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uch ish</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f6f5f3;--card:#fff;--raise:#efede9;--ink:#1f1b16;--sec:#5e554a;--mut:#7b7266;--line:rgb(31 27 22/.09);--acc:#c2410c;--on-acc:#fff;--fill:#1f1b16;--on-fill:#fff;--ease:cubic-bezier(.22,1,.36,1)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#161513;--card:#1c1a18;--raise:#262421;--ink:#efe9de;--sec:#aaa398;--mut:#8a847a;--line:rgb(239 233 222/.09);--acc:#f97316;--on-acc:#1f1b16;--fill:#efe9de;--on-fill:#1f1b16}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.band{padding-block:clamp(32px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* header + week ribbon moment */
+header{border-bottom:1px solid var(--line)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:32px;align-items:end}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}}
+h1{font-size:clamp(36px,5vw,48px);line-height:1.05;font-weight:500;margin:0;letter-spacing:-.02em}
+.date{color:var(--sec);margin:8px 0 0}
+.nums{display:flex;flex-wrap:wrap;gap:16px 40px;margin-top:24px}
+.num b{display:block;font-size:28px;line-height:1;font-weight:500}
+.num span{color:var(--sec);font-size:14px}
+.ribbon{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.rhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.rhead .streak{font-size:40px;line-height:1;font-weight:500;letter-spacing:-.02em}
+.rhead .streak small{font-size:15px;color:var(--sec);letter-spacing:0;margin-left:8px;font-weight:400}
+.rhead p{margin:0;color:var(--sec);font-size:14px;max-width:24em}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.day{display:grid;gap:8px;text-align:center;font-size:13px;color:var(--mut)}
+.cell{height:64px;border-radius:8px;background:var(--raise);display:flex;flex-direction:column-reverse;gap:4px;padding:8px}
+.cell i{display:block;height:8px;border-radius:4px;background:var(--acc)}
+.cell.grace{background:repeating-linear-gradient(135deg,var(--raise) 0 6px,var(--card) 6px 12px)}
+.cell.future{background:transparent;border:1px dashed var(--line)}
+.day.today{color:var(--ink);font-weight:500}
+.day.today .cell{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:16px;font-size:13px;color:var(--mut)}
+.legend span{display:inline-flex;gap:8px;align-items:center}
+.legend em{display:inline-block;width:16px;height:12px;border-radius:4px;font-style:normal}
+
+h2{font-size:28px;line-height:1.15;margin:0 0 4px;font-weight:500}
+.sub{color:var(--sec);margin:0 0 20px}
+.grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:32px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+
+/* task cards + signature rule */
+.slots{display:grid;gap:12px}
+.task{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px}
+.task .what{font-size:18px;font-weight:500;margin:0;display:flex;gap:12px;align-items:baseline;justify-content:space-between}
+.task .tag{font-size:13px;color:var(--mut);font-weight:400;flex:none}
+.task.done .what span:first-child{text-decoration:line-through;color:var(--mut)}
+.task.done .rule{opacity:.6}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);gap:8px;align-items:start;background:var(--raise);border-radius:8px;padding:8px 12px;margin:0}
+.rule div{font-size:15px}
+.rule small{display:block;font-size:12px;color:var(--mut)}
+.rule svg{color:var(--acc);width:18px;height:18px;justify-self:center;margin-top:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.room{border:1px dashed var(--line);border-radius:16px;padding:16px 20px;color:var(--mut);font-size:15px}
+
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;gap:8px;align-items:center;justify-content:center;transition:background-color 150ms var(--ease),border-color 150ms var(--ease),transform 150ms var(--ease)}
+button:hover{background:var(--raise)}
+button:active{transform:scale(.98)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.go{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:500}
+button.go:hover{background:var(--acc)}
+button.fill{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}
+button.fill:hover{background:var(--fill)}
+button.lite{border-color:transparent;background:transparent;color:var(--sec);padding:0 12px}
+button.lite:hover{background:var(--raise)}
+button.icon{width:44px;padding:0}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+form{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px;margin-top:20px}
+form h3{margin:0;font-size:17px;font-weight:500}
+label{display:grid;gap:4px;font-size:14px;color:var(--sec)}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:520px){.two{grid-template-columns:minmax(0,1fr)}}
+.limit{background:var(--raise);border-radius:8px;padding:12px 16px;margin:0;font-size:15px}
+
+aside section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:20px}
+aside h3{margin:0 0 4px;font-size:17px;font-weight:500}
+aside .sub{margin-bottom:16px;font-size:15px}
+.rev+.rev{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+.rev p{margin:0 0 8px;font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:36px;padding:0 12px;border-radius:8px;font-size:14px}
+.chips button.on{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}
+.kind{color:var(--sec);font-size:14px;margin:8px 0 0}
+.later{list-style:none;margin:0;padding:0;display:grid}
+.later li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding-block:8px}
+.later li+li{border-top:1px solid var(--line)}
+.later .old{color:var(--mut);font-size:13px;display:block}
+.later .t{font-size:13px;color:var(--mut);margin-left:8px}
+
+/* week */
+.week{background:var(--raise)}
+.wgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);gap:20px}
+@media(max-width:900px){.wgrid{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--card);border-radius:16px;padding:20px;border:1px solid var(--line)}
+.panel h3{margin:0 0 12px;font-size:17px;font-weight:500}
+.panel p{margin:0 0 12px;color:var(--sec);font-size:15px}
+.panel .goal{font-size:22px;line-height:1.3;font-weight:500;margin:0 0 16px;color:var(--ink)}
+.bars{display:grid;gap:12px}
+.bar{display:grid;grid-template-columns:8em minmax(0,1fr) 2em;gap:8px;align-items:center;font-size:15px}
+.bar .t{background:var(--raise);border-radius:4px;height:8px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--mut)}
+.bar.lead i{background:var(--acc)}
+.bar b{font-weight:500;text-align:right}
+pre{white-space:pre-wrap;background:var(--raise);border-radius:8px;padding:12px;font:14px/1.5 "Instrument Sans",system-ui,sans-serif;margin:0 0 12px;max-height:240px;overflow:auto}
+
+/* results */
+.reshead{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;margin-bottom:20px}
+.reshead .sub{margin:0}
+.weeknav{display:flex;gap:8px;align-items:center}
+.weeknav b{font-weight:500;text-align:center;min-width:11em}
+.reslist{display:grid;gap:12px}
+.res{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px}
+.res .what{font-size:18px;font-weight:500;margin:0;display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+.res .what small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+.res .what button{margin:-8px -8px -8px 0}
+textarea{font:inherit;font-size:16px;line-height:1.5;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;resize:vertical;min-height:44px}
+textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.panel .score{font-size:40px;line-height:1;font-weight:500;letter-spacing:-.02em;margin:0 0 4px;color:var(--ink)}
+.seg{display:flex;gap:4px;margin:16px 0 20px}
+.seg i{flex:1;height:8px;border-radius:4px;background:var(--raise)}
+.seg i.yes{background:var(--acc)}
+.seg i.part{background:linear-gradient(90deg,var(--acc) 50%,var(--raise) 50%)}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sec);font-size:15px}
+summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+details ul{margin:0;padding-left:20px;font-size:15px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;font-size:14px;color:var(--sec)}
+.for{margin:0;font-size:14px;color:var(--sec)}
+.navic{width:44px;padding:0}
+
+/* habits */
+.habits{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px}
+.habit{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px}
+.habit h3{margin:0;font-size:17px;font-weight:500}
+.habit .n{font-size:32px;line-height:1;font-weight:500}
+.habit .n small{font-size:15px;font-weight:400;color:var(--sec)}
+.prog{height:8px;border-radius:4px;background:var(--raise);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ink)}
+.empty{border:1px dashed var(--line);border-radius:16px;padding:20px;color:var(--mut)}
+footer{color:var(--mut);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer a{color:inherit}
+
+/* timer dial */
+#timer{position:fixed;inset:0;background:var(--bg);display:none;place-items:center;text-align:center;padding:24px;z-index:9}
+#timer.show{display:grid}
+#timer .what{font-size:20px;font-weight:500;margin:0 0 4px}
+#timer .hint{color:var(--sec);margin:0 auto;max-width:28em}
+.dial{position:relative;width:min(72vw,280px);aspect-ratio:1;margin:32px auto}
+.dial svg{width:100%;height:100%;transform:rotate(-90deg)}
+.dial circle{fill:none;stroke-width:6}
+.dial .track{stroke:var(--raise)}
+.dial .left{stroke:var(--acc);stroke-linecap:round}
+.dial .clock{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(48px,12vw,64px);font-weight:500;letter-spacing:-.02em}
+#timer .rule{max-width:440px;margin:0 auto 24px;text-align:start}
+#timer .row{justify-content:center}
+
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--fill);color:var(--on-fill);border-radius:12px;padding:8px 8px 8px 16px;display:none;gap:8px;align-items:center;z-index:8;max-width:calc(100% - 32px);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+#toast.show{display:flex}
+#toast button{background:transparent;color:inherit;border:0;min-height:36px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#gate{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;text-align:center;padding:24px}
+#gate[hidden]{display:none}
+#gate p{font-size:18px;max-width:22em;margin:0}
+</style>
+</head>
+<body>
+
+<header class="band"><div class="wrap top">
+  <div>
+    <h1>Bugungi uch ish</h1>
+    <p class="date" id="date"></p>
+    <div class="nums" id="nums"></div>
+  </div>
+  <div class="ribbon" aria-label="Hafta lentasi">
+    <div class="rhead">
+      <div class="streak" id="streak"></div>
+      <p id="streakNote"></p>
+    </div>
+    <div class="days" id="days"></div>
+    <div class="legend">
+      <span><em style="background:var(--acc)"></em>bajarilgan ish</span>
+      <span><em style="background:repeating-linear-gradient(135deg,var(--raise) 0 4px,var(--card) 4px 8px);border:1px solid var(--line)"></em>kechirilgan kun</span>
+    </div>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap grid">
+  <div>
+    <h2>Rejadagi ishlar</h2>
+    <p class="sub">Ko'pi bilan uchta, har biri aniq vaqt va birinchi kichik qadam bilan</p>
+    <div class="slots" id="slots"></div>
+
+    <form id="add" autocomplete="off">
+      <h3>Ish qo'shish</h3>
+      <p class="limit" id="limitMsg" hidden>Bugun uchta ish bor. Yangisi keyinroqqa tushadi yoki avval bittasini bo'shating</p>
+      <label>Nima qilasiz
+        <input id="fWhat" required maxlength="120" placeholder="V04-01 videosi ssenariysi">
+      </label>
+      <div class="two">
+        <label>Agar, qachon yoki qayerda
+          <input id="fIf" required maxlength="80" placeholder="tushlikdan keyin stolga o'tirsam">
+        </label>
+        <label>Unda, birinchi qadam
+          <input id="fThen" required maxlength="80" placeholder="ssenariy faylini ochaman">
+        </label>
+      </div>
+      <div class="two">
+        <label>Loyiha
+          <input id="fTag" maxlength="24" list="tags" placeholder="kurs">
+        </label>
+        <label>Qachonga
+          <select id="fWhen"><option value="today">Bugunga</option><option value="later">Keyinroqqa</option></select>
+        </label>
+      </div>
+      <label>Qaysi haftalik vazifa uchun
+        <select id="fTarget"><option value="">Bog'lanmagan</option></select>
+      </label>
+      <datalist id="tags"></datalist>
+      <div class="row"><button class="fill" type="submit" id="fSave"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Qo'shish</button></div>
+    </form>
+  </div>
+
+  <aside>
+    <section>
+      <h3>Kun yakuni</h3>
+      <p class="sub">Qilinmagan ish uchun koyinmang. Nima xalaqit berganini belgilang, ertaga osonroq bo'ladi.</p>
+      <div id="review"></div>
+    </section>
+    <section>
+      <h3>Keyinroq</h3>
+      <p class="sub">Kechagi ishlar bugunga o'zi o'tmaydi, kerakligini o'zingiz tanlaysiz</p>
+      <ul class="later" id="later"></ul>
+    </section>
+  </aside>
+</div></main>
+
+<section class="band week"><div class="wrap">
+  <h2>Shu hafta</h2>
+  <p class="sub" id="weekRange"></p>
+  <div class="wgrid">
+    <div class="panel" id="fresh"></div>
+    <div class="panel">
+      <h3>Nima xalaqit berdi</h3>
+      <div class="bars" id="bars"></div>
+    </div>
+    <div class="panel">
+      <h3>Haftalik hisobot</h3>
+      <p>Nusxa olib, do'stingizga yuboring. Har hafta kimgadir hisobot berish eng kuchli yordam beradi.</p>
+      <pre id="report"></pre>
+      <button class="fill" type="button" id="copy"><svg class="i" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Nusxa olish</button>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="natijalar" style="border-bottom:1px solid var(--line)"><div class="wrap">
+  <div class="reshead">
+    <div><h2>Natijalar</h2><p class="sub">Hafta boshida vazifalarni yozing, oxirida qaysilarini qilganingizni belgilang</p></div>
+    <div class="weeknav">
+      <button type="button" class="navic" id="wPrev" aria-label="Oldingi hafta"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+      <b id="wLabel" aria-live="polite"></b>
+      <button type="button" class="navic" id="wNext" aria-label="Keyingi hafta"><svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+  </div>
+  <div class="grid">
+    <div>
+      <div class="reslist" id="reslist"></div>
+      <form id="radd" autocomplete="off">
+        <div class="two" style="grid-template-columns:minmax(0,1fr) 8em">
+          <label>Haftalik vazifa
+            <input id="rText" required maxlength="140" placeholder="Kurs videolarini yozish">
+          </label>
+          <label>Nechta ish
+            <input id="rNeed" type="number" inputmode="numeric" min="1" max="21" placeholder="3">
+          </label>
+        </div>
+        <div class="row"><button class="fill" type="submit"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Vazifa qo'shish</button></div>
+      </form>
+    </div>
+    <div class="panel" style="align-self:start">
+      <p class="score" id="score"></p>
+      <p id="scoreNote" style="margin:0"></p>
+      <div class="seg" id="seg" aria-hidden="true"></div>
+      <label>Hafta xulosasi
+        <textarea id="sumText" data-save rows="5" maxlength="2000" placeholder="Nimaga erishdim, nima yordam berdi, keyingi hafta nimani o'zgartiraman"></textarea>
+      </label>
+      <details><summary id="doneSum"></summary><ul id="doneList"></ul></details>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Odatlar</h2>
+  <p class="sub">Odat o'rtacha 66 kunda shakllanadi, odamga qarab 18 kundan 254 kungacha. Uchinchi haftada qiyin bo'lsa, bu normal.</p>
+  <div class="habits" id="habits"></div>
+  <form id="hadd" autocomplete="off" style="max-width:520px">
+    <h3>Yangi odat</h3>
+    <label>Har kuni nima qilasiz
+      <input id="hName" required maxlength="60" placeholder="20 daqiqa kitob o'qish">
+    </label>
+    <div class="row"><button class="fill" type="submit">Boshlash</button></div>
+  </form>
+</div></section>
+
+<footer class="band"><div class="wrap"><span id="where">Ma'lumotlar yuklanmoqda</span><span>Dizayn: <a href="https://github.com/heydamir/unslop">unslop by @heydamir</a></span></div></footer>
+
+<div id="timer" role="dialog" aria-modal="true" aria-labelledby="tWhat">
+  <div>
+    <p class="what" id="tWhat"></p>
+    <p class="hint">Maqsad tugatish emas, faqat boshlash</p>
+    <div class="dial">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="left" id="tRing" cx="60" cy="60" r="54"/></svg>
+      <div class="clock" id="tClock">10:00</div>
+    </div>
+    <div id="tRule"></div>
+    <div class="row">
+      <button class="go" type="button" id="tDone"><svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>Bajarildi</button>
+      <button type="button" id="tMore">Davom etyapman</button>
+      <button type="button" class="lite" id="tStop">To'xtatish</button>
+    </div>
+  </div>
+</div>
+
+<div id="gate" role="alert" hidden><p id="gateMsg"></p></div>
+
+<div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Qaytarish</button></div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const MONTHS=['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'];
+const WD=['Yakshanba','Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba'];
+const WS=['Du','Se','Ch','Pa','Ju','Sh','Ya'];
+const REASONS=[['tired','Charchadim'],['forgot','Unutdim'],['hard','Qiyin tuyuldi'],['time','Vaqt yetmadi'],['other','Boshqa']];
+const KIND={tired:"Charchoq ham sabab. Ertaga shu ishni kunning boshiga qo'ying.",forgot:"Unutish oddiy hol. \"Agar\" qismini aniqroq vaziyatga bog'lang.",hard:"Birinchi qadamni yanada kichraytiring, 2 daqiqalik qilib.",time:"Reja katta bo'lgan. Ertaga 2 ta ish oling.",other:"Hech gap emas, ertaga yangi kun."};
+const IC={
+  play:'<polygon points="6 3 20 12 6 21 6 3"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  later:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  trash:'<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  hook:'<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+  up:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'
+};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+const rule=(a,b)=>`<div class="rule"><div><small>Agar</small>${esc(a)}</div>${ic('hook')}<div><small>Unda</small>${esc(b)}</div></div>`;
+const today=()=>key(new Date());
+const monday=d=>{const x=new Date(d);x.setDate(x.getDate()-(x.getDay()+6)%7);return x};
+const dm=k=>{const d=parse(k);return d.getDate()+'-'+MONTHS[d.getMonth()]};
+
+/* Saqlash: server (bot bazasi) asosiy, localStorage esa tez ochilish va internetsiz ishlash uchun.
+   Yuborilmagan o'zgarishlar pend'da turadi va aloqa qaytganda navbat bilan ketadi (null = o'chirish) */
+const tg=window.Telegram?.WebApp;
+const initData=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||'';
+const userId=(()=>{try{return JSON.parse(new URLSearchParams(initData).get('user')).id}catch(e){return''}})();
+const LS='uch-ish-v1:'+userId;
+let items={},pend={},ver=0,busy=false,last=null;
+const loadLocal=()=>{try{const s=JSON.parse(localStorage.getItem(LS)||'{}');items=s.items||{};pend=s.pend||{}}catch(e){items={};pend={}}};
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify({items,pend}))}catch(e){}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const where=s=>{$('where').textContent=s};
+const gate=s=>{$('gateMsg').textContent=s;$('gate').hidden=false};
+const SAVED="Ma'lumotlar bot bazasida saqlanadi, telefon va kompyuterda bir xil";
+
+async function api(method,path='',body){
+  const r=await fetch('/app/api/items'+path,{method,keepalive:method!=='GET',
+    headers:{'Authorization':'tma '+initData,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  if(r.status===401){where("Sessiya eskirdi. Oynani yopib, botdan qayta oching");throw 0}
+  if(r.status===403){gate("Bu shaxsiy bot. Sizga ruxsat berilmagan");throw 0}
+  return r;
+}
+const offline=e=>{if(e!==0)where("Aloqa yo'q. O'zgarishlar shu qurilmada turibdi, internet qaytganda saqlanadi")};
+async function flush(){
+  if(busy)return;busy=true;
+  try{
+    for(let id;(id=Object.keys(pend)[0])!==undefined;){
+      const v=pend[id],r=await api(v?'PUT':'DELETE','/'+encodeURIComponent(id),v);
+      if(r.status>=500||r.status===429)throw 1;
+      if(!r.ok)toast("Bitta yozuv saqlanmadi"); /* server rad etdi: qayta yuborish foydasiz */
+      if(pend[id]===v)delete pend[id];
+      saveLocal();
+    }
+    where(SAVED);
+  }catch(e){offline(e)}
+  busy=false;
+}
+async function pull(){
+  await flush();
+  if(Object.keys(pend).length)return;
+  const v=ver;
+  try{
+    const r=await api('GET');if(!r.ok)throw 1;
+    const d=await r.json();
+    if(v!==ver)return; /* so'rov paytida foydalanuvchi nimadir o'zgartirdi */
+    const next=Object.fromEntries(d.items.map(o=>[o.id,o]));
+    if(JSON.stringify(next)!==JSON.stringify(items)){items=next;saveLocal();render()}
+    where(SAVED);
+  }catch(e){offline(e)}
+}
+function change(id,o){
+  if(o)items[id]=o;else delete items[id];
+  /* kalit oxiriga tushsin: navbat o'zgarish tartibida ketadi */
+  delete pend[id];pend[id]=o||null;ver++;saveLocal();render();flush();
+}
+async function put(o){change(o.id,o)}
+async function drop(id){const o=items[id];change(id,null);return o}
+
+const list=k=>Object.values(items).filter(o=>o.kind===k);
+const tasks=()=>list('task');
+const todays=()=>tasks().filter(t=>t.day===today()).sort((a,b)=>a.created-b.created);
+const laters=()=>tasks().filter(t=>!t.done&&(!t.day||t.day<today())).sort((a,b)=>(b.day||'').localeCompare(a.day||'')||a.created-b.created);
+
+function dayCounts(){
+  const c={};
+  tasks().forEach(t=>{if(t.done&&t.doneDay)c[t.doneDay]=(c[t.doneDay]||0)+1});
+  list('habit').forEach(h=>(h.days||[]).forEach(d=>{c[d]=c[d]||0;c['h'+d]=1}));
+  return c;
+}
+const isActive=(c,k)=>c[k]>0||c['h'+k];
+function streak(){
+  const c=dayCounts(),keys=Object.keys(c).filter(k=>/^\d/.test(k)).sort();
+  if(!keys.length)return{n:0,risk:false,grace:new Set()};
+  const first=keys[0],grace=new Set();
+  let n=isActive(c,today())?1:0,miss=0,d=addDays(new Date(),-1);
+  for(let i=0;i<800;i++){
+    const k=key(d);if(k<first)break;
+    if(isActive(c,k)){n++;if(miss===1)grace.add(key(addDays(d,1)));miss=0}
+    else{miss++;if(miss>=2)break}
+    d=addDays(d,-1);
+  }
+  const y=key(addDays(new Date(),-1));
+  return{n,grace,risk:!isActive(c,today())&&!isActive(c,y)&&n>0};
+}
+
+function renderHeader(){
+  const d=new Date(),t=todays(),done=t.filter(x=>x.done).length,st=streak(),c=dayCounts();
+  $('date').textContent=WD[d.getDay()]+', '+d.getDate()+'-'+MONTHS[d.getMonth()];
+  const m=monday(d),wk=key(m),wd=tasks().filter(x=>x.done&&x.doneDay>=wk).length;
+  $('nums').innerHTML=[[done+' / '+t.length,'bugun bajarildi'],[wd,'shu hafta bajarildi'],[laters().length,'keyinroqda kutmoqda']]
+    .map(([b,s])=>`<div class="num"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  $('streak').innerHTML=`${st.n}<small>kunlik seriya</small>`;
+  $('streakNote').textContent=st.risk?"Kecha dam oldingiz, bu mumkin. Bugun bitta ish qilsangiz, seriya saqlanadi"
+    :"Bitta kun o'tkazib yuborish mumkin, faqat ketma-ket ikki kun seriyani uzadi";
+  const tk=today();
+  $('days').innerHTML=WS.map((s,i)=>{
+    const k=key(addDays(m,i)),n=Math.min(3,c[k]||0)+(c['h'+k]&&!(c[k]>0)?1:0);
+    const cls=k>tk?'future':st.grace.has(k)?'grace':'';
+    return `<div class="day${k===tk?' today':''}"><div class="cell ${cls}">${'<i></i>'.repeat(n)}</div>${s}</div>`}).join('');
+}
+
+function taskCard(t,lead){
+  const btns=t.done
+    ?`<button type="button" class="lite" data-a="undone" data-id="${esc(t.id)}">${ic('undo')}Qaytarish</button>`
+    :`<button type="button" class="${lead?'go':''}" data-a="start" data-id="${esc(t.id)}">${ic('play')}Boshlash, 10 daqiqa</button>
+      <button type="button" data-a="done" data-id="${esc(t.id)}">${ic('check')}Bajarildi</button>
+      <button type="button" class="lite" data-a="later" data-id="${esc(t.id)}">${ic('later')}Keyinroq</button>
+      <button type="button" class="lite icon" data-a="del" data-id="${esc(t.id)}" aria-label="O'chirish">${ic('trash')}</button>`;
+  return `<article class="task${t.done?' done':''}">
+    <p class="what"><span>${esc(t.what)}</span>${t.tag?`<span class="tag">#${esc(t.tag)}</span>`:''}</p>
+    ${t.target&&items[t.target]?`<p class="for">Haftalik vazifa: ${esc(items[t.target].text)}</p>`:''}
+    ${rule(t.if,t.then)}
+    <div class="row">${btns}</div></article>`;
+}
+
+function renderToday(){
+  const t=todays(),leadId=(t.find(x=>!x.done)||{}).id;
+  let h=t.map(x=>taskCard(x,x.id===leadId)).join('');
+  const room=3-t.length;
+  if(!t.length)h=`<div class="room">Bugun hali ish yo'q. Pastdan qo'shing yoki keyinroqdagilardan tanlang</div>`;
+  else if(room>0)h+=`<div class="room">Yana ${room} ta ish uchun joy bor</div>`;
+  $('slots').innerHTML=h;
+  const full=t.length>=3,sel=$('fWhen');
+  $('limitMsg').hidden=!full;
+  if(full&&sel.value==='today')sel.value='later';
+  sel.options[0].disabled=full;
+  const ft=$('fTarget'),cur=ft.value;
+  const opts=`<option value="">Bog'lanmagan</option>`+targets(key(monday(new Date()))).map(x=>`<option value="${esc(x.id)}">${esc(x.text)}</option>`).join('');
+  if(ft.dataset.sig!==opts){ft.dataset.sig=opts;ft.innerHTML=opts;ft.value=cur;if(ft.selectedIndex<0)ft.value=''}
+  $('tags').innerHTML=[...new Set(tasks().map(x=>x.tag).filter(Boolean))].map(x=>`<option value="${esc(x)}">`).join('');
+}
+
+function renderReview(){
+  const all=todays(),open=all.filter(t=>!t.done);
+  if(!all.length){$('review').innerHTML=`<p class="kind">Ish qo'shilganda kechki tekshiruv shu yerda chiqadi</p>`;return}
+  if(!open.length){$('review').innerHTML=`<p class="kind" style="color:var(--ink)">Bugungi hamma ish bajarildi</p>`;return}
+  $('review').innerHTML=open.map(t=>`<div class="rev"><p>${esc(t.what)}</p>
+    <div class="chips">${REASONS.map(([k,l])=>`<button type="button" class="${t.reason===k?'on':''}" aria-pressed="${t.reason===k}" data-a="reason" data-r="${k}" data-id="${esc(t.id)}">${l}</button>`).join('')}</div>
+    ${t.reason?`<p class="kind">${esc(KIND[t.reason])}</p>`:''}</div>`).join('');
+}
+
+function renderLater(){
+  const l=laters(),full=todays().length>=3;
+  if(!l.length){$('later').innerHTML=`<li><span class="kind" style="margin:0">Hozircha bo'sh</span></li>`;return}
+  $('later').innerHTML=l.map(t=>`<li><span>${t.day?`<span class="old">${esc(dm(t.day))}dan qolgan</span>`:''}${esc(t.what)}${t.tag?`<span class="t">#${esc(t.tag)}</span>`:''}</span>
+    <span class="row" style="flex-wrap:nowrap"><button type="button" data-a="pick" data-id="${esc(t.id)}" ${full?'disabled title="Bugun uchta ish bor"':''}>${ic('up')}Bugunga</button>
+    <button type="button" class="lite icon" data-a="del" data-id="${esc(t.id)}" aria-label="O'chirish">${ic('trash')}</button></span></li>`).join('');
+}
+
+function weekData(){
+  const m=monday(new Date()),wk=key(m),end=key(addDays(m,6));
+  return{m,wk,end,inWeek:tasks().filter(t=>t.day&&t.day>=wk&&t.day<=end),goal:items['week-'+wk]};
+}
+function reasonCounts(inWeek){const c={};inWeek.filter(t=>!t.done&&t.reason).forEach(t=>c[t.reason]=(c[t.reason]||0)+1);return c}
+
+function renderWeek(){
+  const{m,inWeek,goal}=weekData(),e=addDays(m,6);
+  $('weekRange').textContent=m.getDate()+'-'+MONTHS[m.getMonth()]+' — '+e.getDate()+'-'+MONTHS[e.getMonth()];
+  const isMon=new Date().getDay()===1;
+  if(goal||!$('gText')?.value)$('fresh').innerHTML=goal
+    ?`<h3>Haftaning asosiy maqsadi</h3><p class="goal">${esc(goal.text)}</p><button type="button" data-a="goaledit">O'zgartirish</button>`
+    :`<h3>${isMon?'Yangi hafta, toza varaq':'Haftaga bitta maqsad'}</h3><p>O'tgan hafta yopildi. Shu hafta eng muhim bitta narsa nima?</p>
+      <form id="gform" style="background:none;border:0;padding:0;margin:0"><input id="gText" maxlength="100" required placeholder="4-bob videolarini tugatish"><div class="row" style="margin-top:12px"><button class="fill" type="submit">Saqlash</button></div></form>`;
+  const c=reasonCounts(inWeek),rs=REASONS.filter(([k])=>c[k]).sort((a,b)=>c[b[0]]-c[a[0]]),max=rs.length?c[rs[0][0]]:1;
+  $('bars').innerHTML=rs.length?rs.map(([k,l],i)=>`<div class="bar${i===0?' lead':''}"><span>${l}</span><span class="t"><i style="width:${c[k]/max*100}%"></i></span><b>${c[k]}</b></div>`).join('')
+    :`<p style="margin:0">Hali belgilanmagan. Kechki tekshiruvdagi javoblar shu yerda yig'iladi</p>`;
+  $('report').textContent=reportText();
+}
+
+function reportText(){
+  const{m,inWeek,goal}=weekData(),e=addDays(m,6),a=key(m),b=key(e),c=dayCounts();
+  const done=tasks().filter(t=>t.done&&t.doneDay>=a&&t.doneDay<=b);
+  const tg=targets(a);
+  let act=0;for(let i=0;i<7;i++)if(isActive(c,key(addDays(m,i))))act++;
+  const top=Object.entries(reasonCounts(inWeek)).sort((x,y)=>y[1]-x[1])[0];
+  const habits=list('habit').map(h=>`- ${h.name}: 66 kundan ${(h.days||[]).length}-kun`);
+  return [
+    `Haftalik hisobot, ${m.getDate()}-${MONTHS[m.getMonth()]} — ${e.getDate()}-${MONTHS[e.getMonth()]}`,
+    `Maqsad: ${goal?goal.text:'belgilanmagan'}`,
+    ...(tg.length?['Haftalik vazifalar:',...tg.map(t=>`- ${t.text}: ${(STAT.find(x=>x[0]===stat(t))||[0,'belgilanmagan'])[1].toLowerCase()}${t.need?`, ${doneFor(t)} / ${t.need} ish`:''}${t.note?` (${t.note})`:''}`)]:[]),
+    `Bajarildi: ${done.length} ta ish, ${act} kun faol`,
+    `Seriya: ${streak().n} kun`,
+    `Asosiy to'siq: ${top?REASONS.find(r=>r[0]===top[0])[1].toLowerCase()+` (${top[1]} marta)`:'belgilanmagan'}`,
+    ...(habits.length?['Odatlar:',...habits]:[]),
+    ...(done.length?['Qilinganlar:',...done.slice(0,8).map(t=>'- '+t.what)]:[])
+  ].join('\n');
+}
+
+/* results: weekly targets, what was achieved, per week */
+const STAT=[['yes','Qildim'],['part','Qisman'],['no','Qilmadim']];
+let wOff=0,resSig='';
+const resWeek=()=>key(addDays(monday(new Date()),wOff*7));
+const targets=wk=>[items['week-'+wk],...list('target').filter(t=>t.week===wk).sort((a,b)=>a.created-b.created)].filter(Boolean);
+const doneFor=t=>tasks().filter(x=>x.target===t.id&&x.done).length;
+/* a chosen mark wins; otherwise reaching the planned count means done */
+const stat=t=>t.status||(t.need&&doneFor(t)>=t.need?'yes':null);
+function progress(t){
+  const n=doneFor(t);if(!t.need&&!n)return'';
+  return t.need?`<div class="prow"><div class="prog"><i style="width:${Math.min(100,n/t.need*100)}%"></i></div><span>${n} / ${t.need} ish</span></div>`:`<p class="for">${n} ta ish bajarildi</p>`;
+}
+function renderResults(){
+  const wk=resWeek(),end=key(addDays(parse(wk),6)),l=targets(wk);
+  $('wLabel').textContent=wOff===0?'Shu hafta':wOff===-1?"O'tgan hafta":wOff===1?'Keyingi hafta':dm(wk)+' — '+dm(end);
+  $('wNext').disabled=wOff>=1;
+  /* rebuild rows only when they change, so a note being typed is never lost */
+  const sig=JSON.stringify([wk,l.map(t=>[t.id,t.text,stat(t),t.need||0,doneFor(t)])]);
+  if(sig!==resSig){
+    const f=document.activeElement,keep=f&&f.id.startsWith('n-')?[f.id,f.value,f.selectionStart]:null;
+    resSig=sig;
+    $('reslist').innerHTML=l.length?l.map(t=>`<article class="res">
+      <div class="what"><span>${t.kind==='week'?'<small>Asosiy maqsad</small>':''}${esc(t.text)}</span>${t.kind==='target'?`<button type="button" class="lite icon" data-a="del" data-id="${esc(t.id)}" aria-label="O'chirish">${ic('trash')}</button>`:''}</div>
+      ${progress(t)}
+      <div class="chips">${STAT.map(([k,n])=>`<button type="button" class="${stat(t)===k?'on':''}" aria-pressed="${stat(t)===k}" data-a="stat" data-r="${k}" data-id="${esc(t.id)}">${n}</button>`).join('')}</div>
+      <label>Natija<textarea id="n-${esc(t.id)}" data-save data-note="${esc(t.id)}" rows="2" maxlength="1000" placeholder="Nima chiqdi">${esc(t.note)}</textarea></label>
+      ${wOff===0?`<div class="row"><button type="button" data-a="plan" data-id="${esc(t.id)}">${ic('up')}Shu vazifadan ish yaratish</button></div>`:''}</article>`).join('')
+      :`<div class="empty">Bu haftaga vazifa yozilmagan</div>`;
+    if(keep&&$(keep[0])){const n=$(keep[0]);n.value=keep[1];n.focus();n.setSelectionRange(keep[2],keep[2])}
+  }
+  l.forEach(t=>{const n=$('n-'+t.id);if(n&&n!==document.activeElement&&n.value!==(t.note||''))n.value=t.note||''});
+  const yes=l.filter(t=>stat(t)==='yes').length,part=l.filter(t=>stat(t)==='part').length,left=l.filter(t=>!stat(t)).length;
+  $('score').textContent=yes+' / '+l.length;
+  $('scoreNote').textContent='vazifa bajarildi'+(part?`, ${part} tasi qisman`:'')+(left?`, ${left} tasi hali belgilanmagan`:'');
+  $('seg').innerHTML=l.map(t=>`<i class="${stat(t)==='yes'?'yes':stat(t)==='part'?'part':''}"></i>`).join('');
+  const st=$('sumText');
+  if(st.dataset.week!==wk||st!==document.activeElement){st.dataset.week=wk;st.value=(items['sum-'+wk]||{}).text||''}
+  const d=tasks().filter(t=>t.done&&t.doneDay>=wk&&t.doneDay<=end);
+  $('doneSum').textContent=`Kunlik ishlardan bajarilgani: ${d.length} ta`;
+  $('doneSum').parentElement.hidden=!d.length;
+  $('doneList').innerHTML=d.map(t=>`<li>${esc(t.what)}</li>`).join('');
+}
+const goWeek=n=>{wOff+=n;renderResults()};
+$('wPrev').addEventListener('click',()=>goWeek(-1));
+$('wNext').addEventListener('click',()=>goWeek(1));
+$('radd').addEventListener('submit',e=>{
+  e.preventDefault();const text=$('rText').value.trim();if(!text)return;
+  put({id:'r'+uid(),kind:'target',week:resWeek(),text,need:Math.min(21,Math.max(0,Math.floor(+$('rNeed').value||0)))||null,status:null,note:'',created:Date.now()});$('rText').value='';$('rNeed').value='';
+});
+document.addEventListener('change',e=>{
+  const n=e.target;
+  if(n.dataset.note){const o=items[n.dataset.note];if(o&&(o.note||'')!==n.value.trim())put({...o,note:n.value.trim()})}
+  else if(n.id==='sumText'){const wk=n.dataset.week;put({id:'sum-'+wk,kind:'sum',week:wk,text:n.value.trim(),created:Date.now()})}
+});
+
+function renderHabits(){
+  const t=today(),hs=list('habit').sort((a,b)=>a.created-b.created);
+  $('habits').innerHTML=hs.length?hs.map(h=>{
+    const n=(h.days||[]).length,did=(h.days||[]).includes(t);
+    return `<article class="habit"><h3>${esc(h.name)}</h3>
+      <div class="n">${n}<small> / 66 kun</small></div>
+      <div class="prog"><i style="width:${Math.min(100,n/66*100)}%"></i></div>
+      <div class="row">${did?`<button type="button" class="lite" data-a="hun" data-id="${esc(h.id)}">${ic('undo')}Bugun belgilandi</button>`:`<button type="button" data-a="hdo" data-id="${esc(h.id)}">${ic('check')}Bugun qildim</button>`}
+      <button type="button" class="lite icon" data-a="del" data-id="${esc(h.id)}" aria-label="O'chirish">${ic('trash')}</button></div></article>`}).join('')
+    :`<div class="empty">Hali odat yo'q. Har kuni takrorlamoqchi bo'lgan bitta narsani qo'shing</div>`;
+}
+
+function render(){renderHeader();renderToday();renderReview();renderLater();renderWeek();renderResults();renderHabits()}
+
+let tt=null;
+function toast(msg,undo){
+  $('toastMsg').textContent=msg;$('undo').hidden=!undo;last=undo||null;
+  $('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),5000);
+}
+$('undo').addEventListener('click',()=>{if(last){put(last);last=null}$('toast').classList.remove('show')});
+
+const C=2*Math.PI*54;$('tRing').style.strokeDasharray=C;
+let tId=null,tLeft=600,tTask=null;
+function tick(){$('tClock').textContent=pad(Math.floor(tLeft/60))+':'+pad(tLeft%60);$('tRing').style.strokeDashoffset=C*(1-tLeft/600)}
+function openTimer(t){
+  tTask=t.id;tLeft=600;$('tWhat').textContent=t.what;$('tRule').innerHTML=rule(t.if,t.then);
+  tick();$('timer').classList.add('show');try{tg.BackButton.show()}catch(e){}$('tDone').focus();
+  clearInterval(tId);tId=setInterval(()=>{tLeft--;tick();if(tLeft<=0){clearInterval(tId);$('tClock').textContent='10 daqiqa';$('tClock').style.fontSize='32px'}},1000);
+}
+function closeTimer(){try{tg.BackButton.hide()}catch(e){}clearInterval(tId);$('timer').classList.remove('show');$('tClock').style.fontSize=''}
+$('tDone').addEventListener('click',()=>{const t=items[tTask];closeTimer();if(t)put({...t,done:true,doneDay:today(),reason:null})});
+$('tMore').addEventListener('click',()=>{closeTimer();toast("Boshladingiz, endi davom eting")});
+$('tStop').addEventListener('click',closeTimer);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('timer').classList.contains('show'))closeTimer()});
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;
+  const a=b.dataset.a,o=items[b.dataset.id];
+  if(a==='start'&&o)openTimer(o);
+  else if(a==='done'&&o)put({...o,done:true,doneDay:today(),reason:null});
+  else if(a==='undone'&&o)put({...o,done:false,doneDay:null});
+  else if(a==='later'&&o)put({...o,day:null,reason:null});
+  else if(a==='pick'&&o){if(todays().length<3)put({...o,day:today(),reason:null,done:false})}
+  else if(a==='reason'&&o)put({...o,reason:o.reason===b.dataset.r?null:b.dataset.r});
+  else if(a==='plan'&&o){
+    $('fTarget').value=o.id;$('fWhat').value=o.text;
+    $('add').scrollIntoView({block:'center'});$('fWhat').focus({preventScroll:true});$('fWhat').select();
+  }
+  else if(a==='stat'&&o)put({...o,status:o.status===b.dataset.r?null:b.dataset.r});
+  else if(a==='del'&&o)drop(o.id).then(x=>toast("O'chirildi",x));
+  else if(a==='hdo'&&o)put({...o,days:[...new Set([...(o.days||[]),today()])]});
+  else if(a==='hun'&&o)put({...o,days:(o.days||[]).filter(d=>d!==today())});
+  else if(a==='goaledit'){const{goal}=weekData();if(goal)drop(goal.id).then(x=>toast("Maqsad olib tashlandi",x))}
+});
+
+$('add').addEventListener('submit',e=>{
+  e.preventDefault();
+  let when=$('fWhen').value;if(when==='today'&&todays().length>=3)when='later';
+  put({id:'t'+uid(),kind:'task',what:$('fWhat').value.trim(),if:$('fIf').value.trim(),then:$('fThen').value.trim(),
+       tag:$('fTag').value.trim().replace(/^#/,''),target:$('fTarget').value||null,day:when==='today'?today():null,done:false,doneDay:null,reason:null,created:Date.now()});
+  ['fWhat','fIf','fThen','fTarget'].forEach(i=>$(i).value='');$('fWhat').focus();
+});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='gform')return;e.preventDefault();
+  const{wk}=weekData();put({id:'week-'+wk,kind:'week',text:$('gText').value.trim(),created:Date.now()});
+});
+$('hadd').addEventListener('submit',e=>{
+  e.preventDefault();put({id:'h'+uid(),kind:'habit',name:$('hName').value.trim(),days:[],created:Date.now()});$('hName').value='';
+});
+$('copy').addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(reportText());toast('Nusxa olindi')}
+  catch(err){const r=document.createRange();r.selectNodeContents($('report'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast("Matn belgilandi, nusxa oling")}
+});
+
+let shown=today();
+setInterval(()=>{if(today()!==shown){shown=today();render()}},60000);
+
+function theme(){
+  document.documentElement.dataset.theme=tg?.colorScheme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  try{tg.setHeaderColor(bg);tg.setBackgroundColor(bg)}catch(e){}
+}
+theme();
+try{
+  tg.onEvent('themeChanged',theme);tg.expand();tg.ready();
+  if(tg.isVersionAtLeast('7.7'))tg.disableVerticalSwipes(); /* sahifani aylantirganda ilova yopilib ketmasin */
+  tg.BackButton.onClick(closeTimer);
+}catch(e){}
+
+if(!initData)gate("Bu ilova Telegram ichida ochiladi. Botga /ishlar deb yozing");
+else{
+  loadLocal();render();pull();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+  addEventListener('online',pull);
+  setInterval(()=>{if(!document.hidden)pull()},30000);
+}
+}
+</script>
+</body>
+</html>

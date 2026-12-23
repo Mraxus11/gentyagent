@@ -78,6 +78,14 @@ CREATE TABLE IF NOT EXISTS channel_posts (
     url     TEXT,
     PRIMARY KEY (channel, post_id)
 );
+-- "Uch ish" web app (webapp.py): har yozuv alohida JSON
+CREATE TABLE IF NOT EXISTS app_items (
+    user_id    BIGINT NOT NULL,
+    item_id    TEXT   NOT NULL,
+    data       TEXT   NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, item_id)
+);
 """
 
 USER_FIELDS = ("user_id", "first_name", "username", "first_seen", "last_seen", "messages", "blocked", "bot_blocked")
@@ -93,6 +101,7 @@ class MemoryStorage:
         self._broadcasts: list[dict] = []
         self._settings: dict[str, str] = {}
         self._posts: dict[str, dict[int, dict]] = defaultdict(dict)
+        self._app_items: dict[int, dict[str, dict]] = defaultdict(dict)
 
     async def start(self) -> None:
         log.warning("DATABASE_URL yo'q — tarix faqat xotirada (qayta ishga tushsa o'chadi)")
@@ -249,6 +258,20 @@ class MemoryStorage:
         else:
             items.sort(key=lambda p: p["id"], reverse=not oldest_first)
         return [_post_out(p) for p in items[:limit]], matched
+
+    # --- "Uch ish" web app ---
+    async def app_items(self, user_id: int) -> list[dict]:
+        return list(self._app_items[user_id].values())
+
+    async def app_item_set(self, user_id: int, item_id: str, data: dict, max_items: int) -> bool:
+        items = self._app_items[user_id]
+        if item_id not in items and len(items) >= max_items:
+            return False
+        items[item_id] = data
+        return True
+
+    async def app_item_delete(self, user_id: int, item_id: str) -> None:
+        self._app_items[user_id].pop(item_id, None)
 
 
 class PostgresStorage:
@@ -477,6 +500,26 @@ class PostgresStorage:
             f"ORDER BY {'views DESC NULLS LAST, post_id DESC' if by_views else 'post_id ' + ('ASC' if oldest_first else 'DESC')} LIMIT ${len(args)}", *args,
         )
         return [_post_out(dict(r)) for r in rows], matched
+
+    # --- "Uch ish" web app ---
+    async def app_items(self, user_id: int) -> list[dict]:
+        rows = await self.pool.fetch("SELECT data FROM app_items WHERE user_id = $1 ORDER BY item_id", user_id)
+        return [json.loads(r["data"]) for r in rows]
+
+    async def app_item_set(self, user_id: int, item_id: str, data: dict, max_items: int) -> bool:
+        """Yozadi yoki yangilaydi. Yangi yozuv limitdan oshsa, False."""
+        result = await self.pool.execute(
+            """INSERT INTO app_items (user_id, item_id, data)
+               SELECT $1, $2, $3
+               WHERE EXISTS (SELECT 1 FROM app_items WHERE user_id = $1 AND item_id = $2)
+                  OR (SELECT count(*) FROM app_items WHERE user_id = $1) < $4
+               ON CONFLICT (user_id, item_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()""",
+            user_id, item_id, json.dumps(data, ensure_ascii=False), max_items,
+        )
+        return result.endswith(" 1")
+
+    async def app_item_delete(self, user_id: int, item_id: str) -> None:
+        await self.pool.execute("DELETE FROM app_items WHERE user_id = $1 AND item_id = $2", user_id, item_id)
 
     async def cleanup_old(self) -> int:
         result = await self.pool.execute(

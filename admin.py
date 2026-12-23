@@ -32,6 +32,7 @@ from aiohttp import web
 import channel
 import formatting
 import quiz
+import webapp
 
 log = logging.getLogger("genty.admin")
 
@@ -101,13 +102,14 @@ async def setup(storage, bot: Bot) -> None:
     quiz.store = storage  # oxirgi test bazada saqlanadi (deploydan keyin ham qayta boshlash uchun)
     if not ENABLED:
         log.info("Admin panel o'chiq (ADMIN_PASSWORD o'rnatilmagan)")
-        return
+        if not webapp.ENABLED:
+            return
     secret = os.getenv("ADMIN_SECRET") or (ADMIN_PASSWORD + os.getenv("TELEGRAM_BOT_TOKEN", ""))
     _secret = hashlib.sha256(("genty-admin:" + secret).encode()).digest()
     runner = web.AppRunner(make_app())
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", PORT).start()
-    log.info("Admin panel ishga tushdi: port %s, manzil /admin", PORT)
+    log.info("Veb-server ishga tushdi: port %s (/admin: %s, /app: %s)", PORT, ENABLED, webapp.ENABLED)
 
 
 # --- Sessiya va xavfsizlik ---
@@ -147,6 +149,8 @@ def _rate_limited(ip: str) -> bool:
 
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
+    if webapp.owns(request.path):  # web app o'z tekshiruvini qiladi (Telegram initData)
+        return await handler(request)
     if request.path in ("/health", "/admin/login", "/favicon.ico"):
         return await handler(request)
     if not _valid_session(request.cookies.get(COOKIE)):
@@ -163,6 +167,8 @@ async def auth_middleware(request: web.Request, handler):
 
 @web.middleware
 async def headers_middleware(request: web.Request, handler):
+    if webapp.owns(request.path):  # Telegram ichida (iframe) ochiladi, sarlavhalari boshqa
+        return await handler(request)
     try:
         resp = await handler(request)
     except web.HTTPException as e:
@@ -682,9 +688,13 @@ async def root(request: web.Request) -> web.Response:
 
 def make_app() -> web.Application:
     app = web.Application(middlewares=[headers_middleware, auth_middleware], client_max_size=1024 * 1024)
+    app.add_routes([web.get("/health", health)])
+    if webapp.ENABLED:
+        app.add_routes(webapp.routes())
+    if not ENABLED:
+        return app
     app.add_routes([
         web.get("/", root),
-        web.get("/health", health),
         web.route("*", "/admin/login", login_page),
         web.post("/admin/logout", logout),
         web.get("/admin", overview),
