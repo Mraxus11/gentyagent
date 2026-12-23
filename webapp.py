@@ -62,7 +62,7 @@ def owns(path: str) -> bool:
 
 
 def keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"✅ {TITLE}", web_app=WebAppInfo(url=URL))]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=f"🗓 {TITLE} ilovasi", web_app=WebAppInfo(url=URL))]])
 
 
 async def setup(storage, bot: Bot, allowed: set[int]) -> None:

@@ -61,10 +61,12 @@ Kuniga ko'pi bilan uchta ish rejalaydigan ilova Telegram ichida ochiladi: chat p
 - Kirish: har so'rovda Telegram imzosi (`initData`) tekshiriladi va faqat `ALLOWED_USER_IDS` dagilarga ochiladi. Alohida parol yo'q.
 - Ma'lumotlar PostgreSQL'dagi `app_items` jadvalida, har foydalanuvchiniki alohida. `DATABASE_URL` bo'lmasa, bot qayta ishga tushganda o'chadi.
 - Internet uzilsa, o'zgarishlar qurilmada turadi va aloqa qaytganda yuboriladi.
+- **Chat bilan bitta reja** (`planner.py`): "bugunga hisobotni qo'sh", "sportni qildim", "o'tgan hafta nima qildim?" deb yozsangiz, bot rejani o'zi o'qiydi va o'zgartiradi. Ochiq turgan ilova 30 soniya ichida yangilanadi. Faqat shaxsiy chatda.
+- Shaxsiy chatdagi har javobda joriy reja AI xizmatiga (DeepSeek) ham yuboriladi.
 
 ## Buyruqlar
 
-- `/ishlar` — "Uch ish" web app'ini ochish
+- `/ishlar` — bugungi ishlar, "Bajarildi" tugmalari va "Uch ish" web app'i
 - `/start` — salomlashish
 - `/reset` — suhbat xotirasini tozalash
 - `/id` — Telegram ID ni ko'rish
