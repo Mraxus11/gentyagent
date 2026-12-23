@@ -6,7 +6,8 @@ Sozlash:
   3. ALLOWED_USER_IDS da o'z ID ingiz bo'lishi shart — kanalni faqat egasi boshqaradi.
 
 Bot hech qachon so'ramasdan post chiqarmaydi: avval qoralama ko'rsatiladi,
-"Chiqarish" tugmasini bosgandagina kanalga yuboriladi.
+"Chiqarish" tugmasini bosgandagina kanalga yuboriladi. Vaqt belgilansa, post shu vaqtda
+chiqadi (channel_schedule.py), lekin rejaga ham faqat tugma bilan tushadi.
 """
 
 import json
@@ -15,6 +16,7 @@ import os
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import datetime
 
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
@@ -23,6 +25,7 @@ from dotenv import load_dotenv
 
 import channel_archive
 import formatting
+import post_time
 import stats as stats_text
 import tgchannels
 
@@ -90,6 +93,13 @@ TOOLS = [
                             "required": ["text", "url"],
                         },
                     },
+                    "publish_at": {
+                        "type": "string",
+                        "description": (
+                            "Post chiqadigan vaqt, YYYY-MM-DD HH:MM, Toshkent vaqti. Faqat foydalanuvchi "
+                            "vaqt aytgan bo'lsa ber."
+                        ),
+                    },
                 },
                 "required": ["text"],
             },
@@ -128,15 +138,22 @@ def url_buttons(buttons: list[dict]) -> list[list[InlineKeyboardButton]]:
     return [[InlineKeyboardButton(text=b["text"], url=b["url"])] for b in buttons]
 
 
-def keyboard(draft_id: str, buttons: list[dict]) -> InlineKeyboardMarkup:
+def keyboard(draft_id: str, buttons: list[dict], publish_at: datetime | None = None) -> InlineKeyboardMarkup:
+    if publish_at:
+        plan = InlineKeyboardButton(text=f"🕒 {post_time.label(publish_at, post_time.now())} ga qo'yish",
+                                    callback_data=f"cs:at:{draft_id}:{int(publish_at.timestamp())}")
+    else:
+        plan = InlineKeyboardButton(text="🕒 Vaqtini belgilash", callback_data=f"cs:menu:{draft_id}")
     return InlineKeyboardMarkup(
         inline_keyboard=url_buttons(buttons)
+        + ([[plan]] if publish_at else [])  # vaqt aytilgan bo'lsa, asosiy tugma birinchi turadi
         + [
             [
-                InlineKeyboardButton(text="✅ Kanalga chiqarish", callback_data=f"pub:{draft_id}"),
+                InlineKeyboardButton(text="✅ Hozir chiqarish" if publish_at else "✅ Kanalga chiqarish", callback_data=f"pub:{draft_id}"),
                 InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"cancel:{draft_id}"),
             ]
         ]
+        + ([] if publish_at else [[plan]])
     )
 
 
@@ -151,13 +168,14 @@ def _clean_buttons(raw) -> list[dict]:
     return out[:6]
 
 
-async def draft_post(text: str, attach_photo: bool = False, buttons=None) -> dict:
+async def draft_post(text: str, attach_photo: bool = False, buttons=None, publish_at: str | None = None) -> dict:
     ctx = current.get()
     if ctx is None or ctx.user_id not in OWNER_IDS:
         return {"error": "Kanalni faqat egasi boshqara oladi."}
     text = text.strip()
     if not text:
         return {"error": "Post matni bo'sh."}
+    when = post_time.parse(publish_at, post_time.now()) if publish_at else None
     photo = last_photo.get(ctx.user_id) if attach_photo else None
     if attach_photo and not photo:
         return {"error": "Foydalanuvchi hali rasm yubormagan. Avval rasm yuborishini so'ra."}
@@ -165,11 +183,20 @@ async def draft_post(text: str, attach_photo: bool = False, buttons=None) -> dic
     length = formatting.plain_len(formatting.md_to_html(text))
     if length > limit:
         return {"error": f"Post juda uzun ({length} belgi), {limit} dan oshmasin. Qisqartir."}
-    buttons = _clean_buttons(buttons)
+    return await show_draft({"text": text, "photo": photo, "buttons": _clean_buttons(buttons), "publish_at": when,
+                             "user_id": ctx.user_id})
+
+
+async def show_draft(draft: dict) -> dict:
+    ctx = current.get()
     draft_id = uuid.uuid4().hex[:10]
-    drafts[draft_id] = {"text": text, "photo": photo, "buttons": buttons}
+    drafts[draft_id] = draft
     await ctx.bot.send_message(ctx.chat_id, f"📝 Qoralama ({CHANNEL_ID} uchun). Kanalda xuddi shunday ko'rinadi:")
-    await formatting.send_rich(ctx.bot, ctx.chat_id, text, reply_markup=keyboard(draft_id, buttons), photo=photo)
+    await formatting.send_rich(ctx.bot, ctx.chat_id, draft["text"], photo=draft["photo"],
+                               reply_markup=keyboard(draft_id, draft["buttons"], draft["publish_at"]))
+    if draft["publish_at"]:
+        return {"status": f"Qoralama ko'rsatildi. Hali rejaga tushmagan: {post_time.stamp(draft['publish_at'])} da "
+                          "chiqishi uchun foydalanuvchi 🕒 tugmasini bosishi kerak."}
     return {"status": "Qoralama foydalanuvchiga tugmalar bilan ko'rsatildi. Hali chiqarilmagan."}
 
 
@@ -234,7 +261,8 @@ async def run_tool(name: str, arguments: str) -> str:
     try:
         args = json.loads(arguments or "{}")
         if name == "draft_channel_post":
-            result = await draft_post(str(args["text"]), bool(args.get("attach_photo")), args.get("buttons"))
+            result = await draft_post(str(args["text"]), bool(args.get("attach_photo")), args.get("buttons"),
+                                      args.get("publish_at"))
         else:
             result = await stats(int(args.get("posts") or 20))
     except (json.JSONDecodeError, KeyError, ValueError) as e:

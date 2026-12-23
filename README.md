@@ -131,6 +131,9 @@ Kuniga ko'pi bilan uchta ish rejalaydigan ilova Telegram ichida ochiladi: chat p
 - Postlar formatlangan bo'ladi (qalin, kursiv, havola, iqtibos, spoiler, emoji).
 - **Rasmli post:** avval rasmni yuboring, keyin "shu rasm bilan kanalga post qil" deng (izoh 1024 belgigacha).
 - **Havola tugmalari:** "ostiga 'Saytga o'tish' tugmasi qo'y, havola https://..." desangiz, post ostida tugma bo'ladi.
+- **Vaqtida chiqarish:** "Kanalga ... haqida post yoz, ertaga 9:00 da chiqsin" desangiz, qoralama ostida **🕒 ertaga, 9:00 ga qo'yish** tugmasi chiqadi. Vaqt aytmagan bo'lsangiz, **🕒 Vaqtini belgilash** tugmasidan tanlaysiz. Tugma bosilmaguncha post rejaga tushmaydi. Vaqt doim Toshkent bo'yicha.
+- `/postlar` — rejadagi postlar: ko'rish, hozir chiqarish, rejadan olish. "Ertangi postni 18:00 ga ko'chir" deb yozsangiz ham bo'ladi.
+- Post chiqqach, bot havolasini yuboradi. Chiqmasa, sababi va qayta chiqarish tugmasi keladi. Bot o'chiq bo'lib, post bir soatdan ko'p kechiksa, o'zi chiqarmaydi, avval so'raydi. Reja bazada saqlanadi (`DATABASE_URL` kerak).
 - **Barcha postlarni o'qish:** bot kanalning butun tarixini yig'ib saqlaydi (ochiq sahifani orqaga varaqlab, keyin har 30 daqiqada yangilarini) va kanalga chiqqan har yangi postni darhol yozib oladi. "Kanalimda Python haqida nima yozganman?", "eng birinchi postlarim qanday edi?", "kanalimda jami nechta post bor?" kabi savollarga butun arxivdan javob beradi. Doimiy saqlash uchun PostgreSQL (`DATABASE_URL`) kerak, aks holda bot qayta ishga tushganda arxiv qaytadan yig'iladi.
 - "Kanal statistikasini ber" → obunachilar soni, so'nggi 20 ta postning ko'rishlari, o'rtacha qamrov va eng ko'p ko'rilgan postlar, hamda tahlil va maslahat.
 

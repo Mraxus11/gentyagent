@@ -86,6 +86,22 @@ CREATE TABLE IF NOT EXISTS app_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, item_id)
 );
+-- Kanalga belgilangan vaqtda chiqadigan postlar (channel_schedule.py)
+CREATE TABLE IF NOT EXISTS channel_schedule (
+    id         BIGSERIAL PRIMARY KEY,
+    user_id    BIGINT      NOT NULL,
+    text       TEXT        NOT NULL,
+    photo      TEXT,
+    buttons    TEXT        NOT NULL DEFAULT '[]',
+    publish_at TIMESTAMPTZ NOT NULL,
+    status     TEXT        NOT NULL DEFAULT 'pending',
+    claimed_at TIMESTAMPTZ,
+    link       TEXT,
+    error      TEXT,
+    notified   BOOLEAN     NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS channel_schedule_status ON channel_schedule (status, publish_at);
 """
 
 USER_FIELDS = ("user_id", "first_name", "username", "first_seen", "last_seen", "messages", "blocked", "bot_blocked")
@@ -102,6 +118,7 @@ class MemoryStorage:
         self._settings: dict[str, str] = {}
         self._posts: dict[str, dict[int, dict]] = defaultdict(dict)
         self._app_items: dict[int, dict[str, dict]] = defaultdict(dict)
+        self._schedule: dict[int, dict] = {}
 
     async def start(self) -> None:
         log.warning("DATABASE_URL yo'q — tarix faqat xotirada (qayta ishga tushsa o'chadi)")
@@ -272,6 +289,32 @@ class MemoryStorage:
 
     async def app_item_delete(self, user_id: int, item_id: str) -> None:
         self._app_items[user_id].pop(item_id, None)
+
+    # --- Rejalashtirilgan kanal postlari ---
+    async def schedule_add(self, user_id: int, text: str, photo: str | None, buttons: list[dict],
+                           publish_at: datetime) -> int:
+        pid = len(self._schedule) + 1
+        self._schedule[pid] = {
+            "id": pid, "user_id": user_id, "text": text, "photo": photo, "buttons": buttons, "publish_at": publish_at,
+            "status": "pending", "claimed_at": None, "link": None, "error": None, "notified": False,
+        }
+        return pid
+
+    async def schedule_rows(self, statuses: list[str] | None = None, ids: list[int] | None = None,
+                            notified: bool | None = None) -> list[dict]:
+        rows = [
+            dict(r) for r in self._schedule.values()
+            if (statuses is None or r["status"] in statuses) and (ids is None or r["id"] in ids)
+            and (notified is None or r["notified"] == notified)
+        ]
+        return sorted(rows, key=lambda r: (r["publish_at"], r["id"]))
+
+    async def schedule_set(self, pid: int, where: dict[str, list], **fields) -> dict | None:
+        row = self._schedule.get(pid)
+        if row is None or any(row[k] not in allowed for k, allowed in where.items()):
+            return None
+        row.update(fields)
+        return dict(row)
 
 
 class PostgresStorage:
@@ -521,9 +564,43 @@ class PostgresStorage:
     async def app_item_delete(self, user_id: int, item_id: str) -> None:
         await self.pool.execute("DELETE FROM app_items WHERE user_id = $1 AND item_id = $2", user_id, item_id)
 
+    # --- Rejalashtirilgan kanal postlari ---
+    async def schedule_add(self, user_id: int, text: str, photo: str | None, buttons: list[dict],
+                           publish_at: datetime) -> int:
+        return await self.pool.fetchval(
+            "INSERT INTO channel_schedule (user_id, text, photo, buttons, publish_at) "
+            "VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            user_id, text, photo, json.dumps(buttons, ensure_ascii=False), publish_at,
+        )
+
+    async def schedule_rows(self, statuses: list[str] | None = None, ids: list[int] | None = None,
+                            notified: bool | None = None) -> list[dict]:
+        rows = await self.pool.fetch(
+            """SELECT * FROM channel_schedule
+               WHERE ($1::text[] IS NULL OR status = ANY($1)) AND ($2::bigint[] IS NULL OR id = ANY($2))
+                 AND ($3::boolean IS NULL OR notified = $3)
+               ORDER BY publish_at, id""",
+            statuses, ids, notified,
+        )
+        return [_schedule_out(r) for r in rows]
+
+    async def schedule_set(self, pid: int, where: dict[str, list], **fields) -> dict | None:
+        """Shart hali to'g'ri bo'lsagina yangilaydi (bitta so'rovda) va yangi qatorni qaytaradi, aks holda None.
+        Ustun nomlari faqat koddan keladi."""
+        args = [pid, *fields.values(), *where.values()]
+        sets = ", ".join(f"{k} = ${i}" for i, k in enumerate(fields, 2))
+        conds = "".join(f" AND {k} = ANY(${i})" for i, k in enumerate(where, 2 + len(fields)))
+        row = await self.pool.fetchrow(f"UPDATE channel_schedule SET {sets} WHERE id = $1{conds} RETURNING *", *args)
+        return _schedule_out(row) if row else None
+
     async def cleanup_old(self) -> int:
         result = await self.pool.execute(
             "DELETE FROM messages WHERE created_at < now() - make_interval(days => $1)",
+            self.retention_days,
+        )
+        await self.pool.execute(
+            "DELETE FROM channel_schedule WHERE status IN ('sent', 'cancelled') "
+            "AND GREATEST(publish_at, created_at) < now() - make_interval(days => $1)",
             self.retention_days,
         )
         return int(result.split()[-1])
@@ -537,6 +614,10 @@ class PostgresStorage:
             except Exception:  # noqa: BLE001
                 log.exception("Eski xabarlarni tozalashda xato")
             await asyncio.sleep(6 * 3600)
+
+
+def _schedule_out(row) -> dict:
+    return {**dict(row), "buttons": json.loads(row["buttons"])}
 
 
 def _post_out(p: dict) -> dict:

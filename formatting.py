@@ -249,6 +249,7 @@ TOOL_STATUS = {
     "find_telegram_channels": "🔭 Kanallar qidirilmoqda...",
     "channel_stats": "📊 Statistika yig'ilmoqda...",
     "draft_channel_post": "✍️ Post tayyorlanmoqda...",
+    "channel_schedule": "🕒 Postlar rejasi ochilmoqda...",
     "planner_edit": "🗓 Reja yangilanmoqda...",
     "planner_history": "🗓 Reja o'qilmoqda...",
 }
